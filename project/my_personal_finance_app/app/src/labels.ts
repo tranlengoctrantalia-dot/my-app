@@ -387,6 +387,8 @@ export const L = {
     sugLend: 'Cho {person} vay',
     sugSkip: 'Trùng, bỏ qua',
     sugUse: 'Dùng gợi ý',
+    inAnchor: 'Có trong số dư {date}',
+    inAnchorInfo: 'Ngày này bạn đã nhập số dư ví. Nếu lúc nhập số dư đã gồm khoản này thì chạm ✓ để app không cộng / trừ lần nữa.',
     busyMatch: 'AI đang khớp…',
     matchInfo:
       'App tự bỏ các dòng đã có: tiền bạn bè trả đã bấm "Đã trả", khoản đã ghi tay / đọc Gmail (cùng số tiền, lệch ≤ 2 ngày). ' +

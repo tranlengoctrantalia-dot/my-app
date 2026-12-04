@@ -81,6 +81,33 @@ describe('khớp sao kê', () => {
   });
 });
 
+describe('dòng đúng ngày nhập số dư (TASK-0018)', () => {
+  // Nhập số dư 1.000.000 ngày 16/11 lúc ts = 100.
+  const anchored = (txs: Transaction[]) => {
+    const d = base(txs);
+    d.accounts[0].balanceAt = { date: '2026-11-16', amount: 1_000_000, seen: [], v: 3, ts: 100 };
+    return d;
+  };
+
+  it('chọn "Có trong số dư" → không trừ lần nữa; không chọn → trừ như cũ', () => {
+    const d = anchored([]);
+    const row = tx({ id: 'n', date: '2026-11-16', amount: 50_000 });
+    const yes = planImport(d, [{ tx: row, checked: true, inAnchor: true, anchorOf: 'momo' }]);
+    expect(accountBalance(withImport(d, yes), 'momo', '2026-11-30')).toBe(1_000_000);
+    const no = planImport(d, [{ tx: row, checked: true, anchorOf: 'momo' }]);
+    expect(accountBalance(withImport(d, no), 'momo', '2026-11-30')).toBe(950_000);
+  });
+
+  it('tiền trả lại đúng ngày mốc, đã có trong số dư → không cộng thêm', () => {
+    const open = { ...bill, date: '2026-11-15', splits: [{ person: 'p1', amount: 234_000, paid: 0 }] };
+    const d = anchored([open]);
+    const row = income('a', '2026-11-16', 234_000);
+    const plan = planImport(d, [{ tx: row, checked: true, suggest: { kind: 'repay', person: 'p1', txId: 'bill' }, useSuggest: true, inAnchor: true, anchorOf: 'momo' }], 500);
+    expect(plan.update[0].splits![0].log![0].ts).toBe(99);
+    expect(accountBalance(withImport(d, plan), 'momo', '2026-11-30')).toBe(1_000_000);
+  });
+});
+
 describe('dò lệch số dư theo sao kê', () => {
   it('số dư cuối ngày: dòng không phải "số dư trước" của dòng khác', () => {
     const m = endOfDay([

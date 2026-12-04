@@ -36,7 +36,7 @@ type Action =
   /** `date`: số dư lấy từ sao kê, đúng vào cuối ngày đó (bỏ trống = hôm nay). */
   | { type: 'setBalance'; accountId: string; balance: number | undefined; date?: string }
   /** Lưu kết quả nhập sao kê một lượt: ví mới, khoản mới, khoản sửa (ghi tiền trả lại). */
-  | { type: 'applyImport'; accounts: Account[]; add: Transaction[]; update: Transaction[] }
+  | { type: 'applyImport'; accounts: Account[]; add: Transaction[]; update: Transaction[]; seen?: Record<string, string[]> }
   | { type: 'replace'; data: AppData };
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
@@ -96,7 +96,7 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
     case 'addTxs':
       return { ...s, transactions: [...s.transactions, ...a.txs] };
     case 'applyImport':
-      return withImport(s, { add: a.add, update: a.update }, a.accounts);
+      return withImport(s, { add: a.add, update: a.update, seen: a.seen }, a.accounts);
     case 'upsertAccount':
       return { ...s, accounts: upsert(s.accounts, a.account) };
     case 'deleteAccount':

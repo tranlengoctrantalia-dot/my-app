@@ -5,7 +5,7 @@ import { PdfSkipped, readPdf } from '../ai/pdf';
 import { getApiKey } from '../ai/key';
 import { todayISO } from '../domain/calc';
 import { aiSuggest } from '../ai/match';
-import { balanceCheck, matchRows, planImport, withImport, type Match, type Suggest } from '../domain/match';
+import { anchorOn, balanceCheck, matchRows, planImport, withImport, type Match, type Suggest } from '../domain/match';
 import { dm, money, uid } from '../domain/format';
 import type { Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
@@ -37,6 +37,9 @@ interface Row {
   stmtAccount: string;
   effect: number;
   balance?: number | null;
+  /** Dòng đúng ngày nhập số dư: người dùng xác nhận đã có trong số dư đó. */
+  inAnchor?: boolean;
+  anchorOf?: string;
 }
 
 const MODE_KEY = 'vi-cua-nang/import-mode';
@@ -94,7 +97,7 @@ export function ImportSheet({ onClose, onOpenSettings }: { onClose: () => void; 
       source: x.sourceRef ? `gmail:${x.sourceRef}` : src ?? `${mode}:file`,
     };
     const odd = x.amount >= ODD_AMOUNT;
-    return { key: tx.id, tx, dup: false, odd, checked: !odd, stmtAccount: x.accountId, effect: x.type === 'expense' ? -x.amount : x.amount, balance: x.balance };
+    return { key: tx.id, tx, dup: false, odd, checked: !odd, stmtAccount: x.accountId, anchorOf: x.accountId, effect: x.type === 'expense' ? -x.amount : x.amount, balance: x.balance };
   }
 
   /** Khớp lại với dữ liệu đã có (giữ gợi ý của AI). */
@@ -223,7 +226,7 @@ ${pdf.text}`;
   }, [data, rows, plan]);
 
   function save() {
-    if (plan.add.length || plan.update.length) dispatch({ type: 'applyImport', accounts: [], add: plan.add, update: plan.update });
+    if (plan.add.length || plan.update.length) dispatch({ type: 'applyImport', accounts: [], add: plan.add, update: plan.update, seen: plan.seen });
     const acc = report && data.accounts.find((a) => a.id === report.accountId);
     if (acc && report?.last && !report.noAnchor)
       dispatch({ type: 'upsertAccount', account: { ...acc, checked: { date: report.last.date, bank: report.last.bank, app: report.last.app, from: report.from, at: Date.now() } } });
@@ -346,7 +349,7 @@ ${pdf.text}`;
                     type="button"
                     className="chip"
                     aria-pressed={rows.every((r) => r.stmtAccount === a.id)}
-                    onClick={() => setRows((rs) => rematch(rs!.map((x) => ({ ...x, stmtAccount: a.id, tx: { ...x.tx, accountId: a.id } }))))}
+                    onClick={() => setRows((rs) => rematch(rs!.map((x) => ({ ...x, stmtAccount: a.id, anchorOf: a.id, inAnchor: false, tx: { ...x.tx, accountId: a.id } }))))}
                   >
                     {a.name}
                   </button>
@@ -387,6 +390,18 @@ ${pdf.text}`;
                         {shared ? <small>{fill(T.mine, { amount: money(t.myShare) })}</small> : <small className="import-edit">{T.edit}</small>}
                       </span>
                     </button>
+                    {r.checked && !r.match && r.anchorOf && anchorOn(data, r.anchorOf, t.date) && (
+                      <button
+                        type="button"
+                        className="chip import-suggest"
+                        aria-pressed={!!r.inAnchor}
+                        onClick={() => update(r.key, { inAnchor: !r.inAnchor })}
+                      >
+                        <Icon name={r.inAnchor ? 'check' : 'add'} size={16} />
+                        {fill(T.inAnchor, { date: dm(t.date) })}
+                        <Info>{T.inAnchorInfo}</Info>
+                      </button>
+                    )}
                     {r.suggest && !r.match && (
                       <button
                         type="button"

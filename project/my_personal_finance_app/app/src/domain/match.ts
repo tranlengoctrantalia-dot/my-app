@@ -163,17 +163,36 @@ export interface ImportRow {
   suggest?: Suggest;
   /** Người dùng đồng ý gợi ý. */
   useSuggest?: boolean;
+  /**
+   * Dòng đúng ngày nhập số dư của nguồn `anchorOf`: người dùng xác nhận số dư lúc nhập ĐÃ gồm khoản này
+   * → không cộng / trừ lần nữa.
+   */
+  inAnchor?: boolean;
+  anchorOf?: string;
+}
+
+export type ImportPlan = { add: Transaction[]; update: Transaction[]; seen?: Record<string, string[]> };
+
+/** Mốc số dư của nguồn rơi đúng ngày `date` (để hỏi "có trong số dư chưa?"). */
+export function anchorOn(data: AppData, accountId: string, date: ISODate) {
+  const a = data.accounts.find((x) => x.id === accountId)?.balanceAt;
+  return a && a.date === date ? a : undefined;
 }
 
 /** Dựng phần dữ liệu thêm / sửa từ các dòng đã chọn. Không đổi `data`. */
-export function planImport(data: AppData, rows: ImportRow[], ts = Date.now()): { add: Transaction[]; update: Transaction[] } {
+export function planImport(data: AppData, rows: ImportRow[], now = Date.now()): ImportPlan {
   const add: Transaction[] = [];
+  const seen: Record<string, string[]> = {};
   const changed = new Map<string, Transaction>();
   const cur = (id: string) => changed.get(id) ?? data.transactions.find((t) => t.id === id);
   for (const r of rows) {
     if (!r.checked) continue;
     const s = r.useSuggest ? r.suggest : undefined;
     if (s?.kind === 'skip') continue;
+    // Đã có trong số dư lúc nhập: khoản mới thì ghi vào danh sách "đã có" của mốc; tiền trả lại thì ghi giờ trước mốc.
+    const anchor = r.inAnchor && r.anchorOf ? anchorOn(data, r.anchorOf, r.tx.date) : undefined;
+    const ts = anchor?.ts ? anchor.ts - 1 : now;
+    if (anchor && s?.kind !== 'repay') seen[r.anchorOf!] = [...(seen[r.anchorOf!] ?? []), r.tx.id];
     if (s?.kind === 'lend') {
       add.push({ ...r.tx, kind: 'lend', categoryId: 'lend', myShare: 0, splits: [{ person: s.person, amount: r.tx.amount, paid: 0 }] });
       continue;
@@ -197,15 +216,17 @@ export function planImport(data: AppData, rows: ImportRow[], ts = Date.now()): {
     }
     add.push(r.tx);
   }
-  return { add, update: [...changed.values()] };
+  return { add, update: [...changed.values()], seen };
 }
 
 /** Dữ liệu sau khi lưu (để xem trước số dư). */
-export function withImport(data: AppData, plan: { add: Transaction[]; update: Transaction[] }, accounts: Account[] = []): AppData {
+export function withImport(data: AppData, plan: ImportPlan, accounts: Account[] = []): AppData {
   const upd = new Map(plan.update.map((t) => [t.id, t]));
+  const mark = (a: Account): Account =>
+    plan.seen?.[a.id]?.length && a.balanceAt ? { ...a, balanceAt: { ...a.balanceAt, seen: [...a.balanceAt.seen, ...plan.seen[a.id]] } } : a;
   return {
     ...data,
-    accounts: [...data.accounts, ...accounts.filter((a) => !data.accounts.some((x) => x.id === a.id))],
+    accounts: [...data.accounts, ...accounts.filter((a) => !data.accounts.some((x) => x.id === a.id))].map(mark),
     transactions: [...data.transactions.map((t) => upd.get(t.id) ?? t), ...plan.add],
   };
 }
