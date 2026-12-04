@@ -338,6 +338,15 @@ export function spentByCategory(data: AppData, period: PeriodKey): Map<string, n
   return out;
 }
 
+/** Các khoản tạo nên số "đã chi" của một mục trong kỳ (phần mình chịu tính vào kỳ đó), mới nhất trước. */
+export function spentTxs(data: AppData, period: PeriodKey, categoryId: string): { tx: Transaction; share: number }[] {
+  return live(data)
+    .filter((t) => isSpending(t) && t.categoryId === categoryId)
+    .map((tx) => ({ tx, share: spreadShare(tx, monthOf(tx.date), period) }))
+    .filter((x) => x.share !== 0 || (x.tx.myShare === 0 && monthOf(x.tx.date) === period))
+    .sort((a, b) => b.tx.date.localeCompare(a.tx.date));
+}
+
 /** Danh mục tiết kiệm (cố định): bỏ tiền vào Mục tiêu cũng là đã đóng tiết kiệm. */
 const isSavingCategory = (c: { id: string; name: string; kind: string }) => c.kind === 'fixed' && (c.id === 'saving' || /tiet kiem|de danh/.test(fold(c.name)));
 

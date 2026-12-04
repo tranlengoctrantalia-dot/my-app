@@ -211,7 +211,7 @@ function Main() {
             onAddInstallment={setInstCard}
           />
         )}
-        {tab === 'budget' && <Budget period={spendPeriod} setPeriod={setSpendPeriod} />}
+        {tab === 'budget' && <Budget period={spendPeriod} setPeriod={setSpendPeriod} onEdit={edit} />}
         {tab === 'split' && <Split />}
         {tab === 'goals' && <Goals />}
         {tab === 'calendar' && <Calendar />}

@@ -267,7 +267,9 @@ export function Overview({
         ? L.odd.twice
         : o.kind === 'big'
           ? tr(L.odd.big, { n: o.times, category: category(o.tx.categoryId)?.name ?? '' })
-          : L.odd[o.kind];
+          : o.kind === 'repaid'
+            ? tr(L.odd.repaid, { person: personName(data.settings, o.person) })
+            : L.odd[o.kind];
   // Chỉ 3 khoản mới nhất: xem nhanh vừa ghi đúng chưa; muốn xem hết thì vào Sổ chi.
   const recent = [...txInPeriod(data, period)].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
 

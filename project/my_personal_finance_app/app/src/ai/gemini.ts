@@ -1,7 +1,7 @@
 /** Gọi Gemini để trích xuất giao dịch (trình duyệt gọi thẳng API bằng key AI Studio của người dùng). */
 import { ApiError, GoogleGenAI, type Part } from '@google/genai';
 import { z } from 'zod';
-import { AiError, type AiRequest, type ExtractedList } from './extract';
+import { AiError, type AiRequest } from './extract';
 import { L } from '../labels';
 import { t } from '../i18n';
 
@@ -116,7 +116,7 @@ async function generateSafe(apiKey: string, model: string, body: GenerateBody): 
   }
 }
 
-export async function extractWithGemini(apiKey: string, model: string, req: AiRequest): Promise<ExtractedList> {
+export async function extractWithGemini<S extends z.ZodType>(apiKey: string, model: string, req: AiRequest<S>): Promise<z.infer<S>> {
   const parts: Part[] = [
     ...req.images.map((img) => ({ inlineData: { mimeType: img.mediaType, data: img.base64 } })),
     ...req.texts.map((text) => ({ text })),

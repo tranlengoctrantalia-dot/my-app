@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { budgetReport, incomeIn, installmentProgress, monthOf, monthRange, shiftPeriod, todayISO, type BudgetRow } from '../domain/calc';
+import { budgetReport, incomeIn, installmentProgress, monthOf, monthRange, shiftPeriod, spentTxs, todayISO, type BudgetRow } from '../domain/calc';
 import { BUFFER_GOAL, budgetRoom, bufferGoal, bufferHave, bufferSuggest, fitBudget, nextMonths } from '../domain/coach';
 import { money, periodLabel, uid } from '../domain/format';
-import type { Budget as BudgetT, CategoryKind, Installment, PeriodKey } from '../domain/types';
+import type { Budget as BudgetT, CategoryKind, Installment, PeriodKey, Transaction } from '../domain/types';
+import { TxRow } from './Transactions';
 import { useLookups, useStore } from '../store';
 import { Empty, MoneyInput, PeriodPicker, Sheet, Info } from '../components/ui';
 import { InstallmentForm } from './CardStatement';
@@ -23,7 +24,7 @@ const viewGroups: { kinds: CategoryKind[]; title: string }[] = [
   { kinds: ['installment'], title: L.budget.groupInstallment },
 ];
 
-export function Budget({ period, setPeriod }: { period: PeriodKey; setPeriod: (p: PeriodKey) => void }) {
+export function Budget({ period, setPeriod, onEdit }: { period: PeriodKey; setPeriod: (p: PeriodKey) => void; onEdit: (t: Transaction) => void }) {
   const { data, dispatch } = useStore();
   const { category } = useLookups();
   const [editing, setEditing] = useState(false);
@@ -106,10 +107,11 @@ export function Budget({ period, setPeriod }: { period: PeriodKey; setPeriod: (p
             );
           })}
           <BudgetBalance period={period} />
+          {!line && rowsOf(['spend']).length > 0 && <NewTip id="budgetTxs" target=".budget-list .budget-item" />}
         </>
       )}
       {editing && <BudgetForm period={period} budget={r.budget ?? prev} onClose={() => setEditing(false)} />}
-      {line && r.budget && <BudgetLineSheet row={line} budget={r.budget} onClose={() => setLine(null)} />}
+      {line && <BudgetLineSheet row={line} budget={r.budget} period={period} onEdit={onEdit} onClose={() => setLine(null)} />}
       {inst && <InstallmentForm item={inst} onClose={() => setInst(null)} />}
     </div>
   );
@@ -245,14 +247,32 @@ function BudgetItem({ row, onClick }: { row: BudgetRow; onClick: () => void }) {
 }
 
 /** Sửa nhanh ngân sách một mục; khoản cố định có nút ghi "đã chi" để trừ vào tiền đang có. */
-function BudgetLineSheet({ row, budget, onClose }: { row: BudgetRow; budget: BudgetT; onClose: () => void }) {
+function BudgetLineSheet({
+  row,
+  budget,
+  period,
+  onEdit,
+  onClose,
+}: {
+  row: BudgetRow;
+  budget?: BudgetT;
+  period: PeriodKey;
+  onEdit: (t: Transaction) => void;
+  onClose: () => void;
+}) {
   const { data, dispatch } = useStore();
   const { category } = useLookups();
   const c = category(row.categoryId);
   const [limit, setLimit] = useState(row.limit);
   const isFixed = c?.kind === 'fixed';
 
+  // Các khoản tạo nên số "đã chi": số tính lại theo dữ liệu mới nhất mỗi lần sửa.
+  const items = spentTxs(data, period, row.categoryId);
+  const spent = items.reduce((a, x) => a + x.share, 0);
+  const remaining = row.limit - spent;
+
   function saveLimit(value: number) {
+    if (!budget) return;
     const others = budget.lines.filter((l) => l.categoryId !== row.categoryId);
     dispatch({
       type: 'upsertBudget',
@@ -273,22 +293,36 @@ function BudgetLineSheet({ row, budget, onClose }: { row: BudgetRow; budget: Bud
         <div className="line-head">
           <CatBadge id={row.categoryId} size={48} />
           <span>
-            <Rich text={L.budget.spent} vars={{ amount: money(row.spent) }} />
+            <Rich text={L.budget.spent} vars={{ amount: money(spent) }} />
             {row.limit > 0 && (
-              <small className={row.remaining < 0 ? 'neg' : 'muted'}>
-                {row.remaining < 0 ? t(L.budget.over, { amount: money(-row.remaining) }) : t(L.budget.left, { amount: money(row.remaining) })}
+              <small className={remaining < 0 ? 'neg' : 'muted'}>
+                {remaining < 0 ? t(L.budget.over, { amount: money(-remaining) }) : t(L.budget.left, { amount: money(remaining) })}
               </small>
             )}
           </span>
         </div>
-        <label className="field field--big">
-          <span>{L.budget.limitThisMonth}</span>
-          <MoneyInput value={limit} onChange={setLimit} placeholder="0" />
-        </label>
-        <button className="btn btn--primary btn--block" type="submit">
-          {L.budget.save}
-        </button>
-        {isFixed && row.remaining > 0 && (
+        {budget && (
+          <>
+            <label className="field field--big">
+              <span>{L.budget.limitThisMonth}</span>
+              <MoneyInput value={limit} onChange={setLimit} placeholder="0" />
+            </label>
+            <button className="btn btn--primary btn--block" type="submit">
+              {L.budget.save}
+            </button>
+          </>
+        )}
+        <h3 className="section-title">{t(L.budget.txsTitle, { n: items.length })}</h3>
+        {items.length === 0 ? (
+          <p className="hint hint--center">{L.budget.txsEmpty}</p>
+        ) : (
+          <ul className="tx-list">
+            {items.map(({ tx }) => (
+              <TxRow key={tx.id} t={tx} date onClick={() => onEdit(tx)} />
+            ))}
+          </ul>
+        )}
+        {isFixed && budget && remaining > 0 && (
           <button
             type="button"
             className="btn btn--block"
@@ -301,8 +335,8 @@ function BudgetLineSheet({ row, budget, onClose }: { row: BudgetRow; budget: Bud
                   // Ghi vào đúng tháng đang xem (xem tháng cũ thì ghi ngày cuối tháng đó).
                   date: monthOf(todayISO()) === budget.period ? todayISO() : monthRange(budget.period).end,
                   merchant: c?.name ?? L.budget.fixedTxName,
-                  amount: row.remaining,
-                  myShare: row.remaining,
+                  amount: remaining,
+                  myShare: remaining,
                   categoryId: row.categoryId,
                   accountId: account.id,
                   reimbursed: 0,
@@ -311,10 +345,10 @@ function BudgetLineSheet({ row, budget, onClose }: { row: BudgetRow; budget: Bud
               onClose();
             }}
           >
-            {t(L.budget.markPaid, { amount: money(row.remaining) })}
+            {t(L.budget.markPaid, { amount: money(remaining) })}
           </button>
         )}
-        {row.limit > 0 && (
+        {budget && row.limit > 0 && (
           <button
             type="button"
             className="btn btn--danger-ghost btn--block"

@@ -4,6 +4,7 @@
  */
 import { cardSettings, monthOf, monthRange, statementPaid, budgetReport, incomeIn, installmentActive, installmentMine, isSpending, parsePeriod, periodInfo, shiftPeriod, spentByCategory, statement, sum, txInPeriod } from './calc';
 import { fold } from '../ai/redact';
+import { repaidTwice } from './match';
 import { budgetRoom } from './coach';
 import { goalStatus } from './goals';
 import { basePeriods, periodTotals, spendCategoryIds } from './report';
@@ -26,7 +27,9 @@ export type Odd =
   /** To bất thường so với cùng danh mục 3 tháng trước. */
   | { kind: 'big'; tx: Transaction; times: number }
   /** Ghi nhầm thành Chi, làm tổng chi bị lố: trả thẻ (phải là Chuyển), trả góp (app đã tự cộng), cho mượn (phải là Cho vay). */
-  | { kind: 'cardPay' | 'installment' | 'loan'; tx: Transaction };
+  | { kind: 'cardPay' | 'installment' | 'loan'; tx: Transaction }
+  /** Khoản thu (thường do nhập sao kê) thật ra là tiền người khác trả lại, đã ghi bằng nút "Đã trả": ví bị cộng 2 lần. */
+  | { kind: 'repaid'; tx: Transaction; person: string };
 
 /** Ghi chú kiểu "trả thẻ", "thanh toán thẻ tín dụng" (đã bỏ dấu). */
 export const CARD_PAY = /(^|\s)(tra|thanh toan|tt)( du)? (no )?the( tin dung)?(\s|$)|card payment|tra tien the/;
@@ -106,8 +109,10 @@ export function oddTransactions(data: AppData, period: PeriodKey): Odd[] {
     const m = median(base);
     if (m > 0 && t.amount >= BIG_TIMES * m) out.push({ kind: 'big', tx: t, times: Math.round(t.amount / m) });
   }
-  // Ghi nhầm lên trước (chắc chắn làm lố), rồi mới tới khoản mới nhất.
-  const mistake = (o: Odd) => Number(o.kind === 'cardPay' || o.kind === 'installment' || o.kind === 'loan');
+  // Tiền trả lại bị cộng 2 lần (một lần "Đã trả", một lần khoản thu từ sao kê).
+  for (const r of repaidTwice(data)) if (monthOf(r.tx.date) === period || monthOf(r.tx.date) === shiftPeriod(period, -1)) out.push({ kind: 'repaid', tx: r.tx, person: r.person });
+  // Ghi nhầm lên trước (chắc chắn làm lố / đội ví), rồi mới tới khoản mới nhất.
+  const mistake = (o: Odd) => Number(o.kind === 'cardPay' || o.kind === 'installment' || o.kind === 'loan' || o.kind === 'repaid');
   return out.sort((a, b) => mistake(b) - mistake(a) || b.tx.date.localeCompare(a.tx.date));
 }
 

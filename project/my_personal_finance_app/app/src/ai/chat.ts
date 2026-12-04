@@ -5,6 +5,7 @@
 import { buildPlan, check } from '../domain/advice';
 import { accountBalance, budgetReport, installmentActive, installmentMine, monthOf, payables, receivables, shiftPeriod } from '../domain/calc';
 import { personName } from '../domain/split';
+import { repaidTwice } from '../domain/match';
 import type { AppData, ISODate } from '../domain/types';
 import { AiError } from './extract';
 import { getApiKey, getGeminiModel, getProvider } from './key';
@@ -83,6 +84,23 @@ export function moneyContext(data: AppData, today: ISODate): string {
     for (const p of rec.byPerson) lines.push(`- ${who(p.id)} nợ mình ${vnd(p.amount)} (${p.count} khoản)`);
     for (const p of pay.byPerson) lines.push(`- Mình nợ ${who(p.id)} ${vnd(p.amount)}`);
   }
+
+  // Ví lệch: lần đối chiếu sao kê gần nhất + khoản thu nghi cộng trùng (app đã dò sẵn).
+  lines.push('', '## Đối chiếu số dư với sao kê (app đã dò)');
+  const checked = data.accounts.filter((a) => a.checked);
+  for (const a of checked) {
+    const c = a.checked!;
+    lines.push(
+      `- ${a.name}: sao kê ${dm(c.date)} ${vnd(c.bank)}, app lúc đó ${vnd(c.app)}, ${c.app === c.bank ? 'khớp' : `lệch ${vnd(c.app - c.bank)}${c.from ? `, bắt đầu lệch ${dm(c.from)}` : ''}`}`,
+    );
+  }
+  if (!checked.length) lines.push('- Chưa đối chiếu lần nào (nhập sao kê có cột số dư ở Nhập tự động để app dò).');
+  const twice = repaidTwice(data);
+  if (twice.length) {
+    lines.push('- Khoản thu nghi cộng 2 lần (tiền người khác trả lại đã ghi ở Chia tiền, lại có thêm khoản thu):');
+    for (const r of twice) lines.push(`  - ${dm(r.tx.date)} "${r.tx.merchant}" ${vnd(r.tx.amount)} = ${who(r.person)} trả`);
+    lines.push(`  - Tổng: ${vnd(twice.reduce((x, r) => x + r.tx.amount, 0))}`);
+  } else lines.push('- Không thấy khoản thu nào cộng trùng.');
   return lines.join('\n');
 }
 
@@ -93,6 +111,7 @@ Quy tắc:
 - Gợi ý phải cụ thể, có số: giảm mục nào bao nhiêu, nhắc ai trả bao nhiêu, hoãn khoản nào, ăn tiêu tối đa bao nhiêu/ngày.
 - Thứ tự ưu tiên khi thiếu tiền: 1) đòi tiền người khác đang nợ, 2) giảm các mục ăn tiêu còn dư, 3) hoãn tiết kiệm, 4) cuối cùng mới tính chuyển trả góp hoặc vay.
 - Bạn chỉ tư vấn, không sửa được dữ liệu trong app. Muốn đổi thì chỉ người dùng vào đâu bấm gì (Ngân sách, Chia tiền, Sổ chi, Ví).
+- Hỏi "sao ví lệch", "sao số dư sai": chỉ dựa vào phần "Đối chiếu số dư với sao kê" — nêu khoản nghi trùng và chỉ vào màn chính → "Cần xem lại" để xoá; chưa đối chiếu thì hướng dẫn nhập sao kê có cột số dư. Không đoán nguyên nhân khác.
 - Câu hỏi ngoài chuyện tiền bạc thì trả lời ngắn và lái về tài chính.`;
 
 /** Gửi câu hỏi kèm lịch sử chat; trả về câu trả lời của AI. `onText`: chữ hiện dần; `onStatus`: báo trạng thái (đổi mô hình…). */

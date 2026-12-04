@@ -378,6 +378,36 @@ export const L = {
     hideSent: 'Ẩn nội dung đã gửi AI',
     showSent: 'Xem nội dung đã gửi AI',
 
+    // Khớp với dữ liệu đã có (tag nhỏ trên mỗi dòng)
+    tagSame: 'đã có',
+    tagPaid: '{person} trả, đã ghi',
+    // Gợi ý (chạm ✓ để dùng)
+    sugRepay: '{person} trả lại',
+    sugRepayTx: '{person} trả · {merchant}',
+    sugLend: 'Cho {person} vay',
+    sugSkip: 'Trùng, bỏ qua',
+    sugUse: 'Dùng gợi ý',
+    busyMatch: 'AI đang khớp…',
+    matchInfo:
+      'App tự bỏ các dòng đã có: tiền bạn bè trả đã bấm "Đã trả", khoản đã ghi tay / đọc Gmail (cùng số tiền, lệch ≤ 2 ngày). ' +
+      'Dòng còn lại AI đoán ai trả, cho vay hay trùng — chạm ✓ mới dùng.',
+
+    // Ô đối chiếu số dư (sao kê có cột số dư)
+    balance: {
+      ok: 'Số dư khớp sao kê {date} ✓',
+      off: 'Lệch {amount} so với sao kê {date}',
+      from: 'Bắt đầu lệch {date}',
+      bank: 'Sao kê',
+      app: 'App',
+      suspects: 'Khoản nghi',
+      noAnchor: 'Số dư sao kê {date}: {amount}',
+      reanchor: 'Lưu xong lấy số dư sao kê làm số dư {name}',
+      info:
+        'App tính số dư sau khi thêm các dòng đã chọn, so với cột số dư trên sao kê từng ngày. ' +
+        'Lệch thì xem các khoản nghi trong ngày bắt đầu lệch (khoản đúng bằng phần lệch đứng đầu). ' +
+        'Hết nghi mà vẫn lệch thì tick "lấy số dư sao kê".',
+    },
+
     // Ô "Giới hạn" khi quét Gmail
     limits: {
       rangeSince: 'Từ lần trước',
@@ -434,6 +464,9 @@ export const L = {
     // Tên giao dịch khi bấm "Ghi đã chi" mà mục không có tên
     fixedTxName: 'Khoản cố định',
     removeLine: 'Bỏ khỏi ngân sách',
+    // Danh sách khoản đã chi của mục (chạm 1 dòng để sửa)
+    txsTitle: 'Đã chi gì · {n}',
+    txsEmpty: 'Chưa có khoản nào',
 
     // Bảng lập / sửa cả ngân sách
     incomeThisMonth: 'Thu nhập tháng này',
@@ -657,7 +690,7 @@ export const L = {
     open: 'Hỏi trợ lý tiền',
     title: 'Trợ lý tiền',
     hello: 'Chào bạn! Hỏi mình gì về tiền cũng được, mình xem số liệu trong app rồi trả lời.',
-    suggestions: ['Tháng này thiếu tiền thì làm sao?', 'Mình tiết kiệm thêm được bao nhiêu?', 'Tháng này tiêu lố ở đâu?', 'Ai còn nợ mình?'],
+    suggestions: ['Tháng này thiếu tiền thì làm sao?', 'Sao ví lệch?', 'Tháng này tiêu lố ở đâu?', 'Ai còn nợ mình?'],
     privacy: 'Chỉ gửi số tổng, không gửi từng giao dịch. Đóng là xoá chat.',
     thinking: 'Đang xem số liệu…',
     placeholder: 'Hỏi gì đó…',
@@ -1194,7 +1227,7 @@ export const L = {
       q: 'Đặt ngân sách tháng',
       a:
         'Tab **Ngân sách** → **Lập mới** → nhập thu nhập và số tiền định tiêu cho từng mục (để trống mục nào không cần).\n\n' +
-        'Màn Tổng quan sẽ báo **Còn tiêu được** bao nhiêu. Chạm từng mục trong Ngân sách để sửa; khoản cố định (gửi gia đình, gym…) có nút **Ghi đã chi** cho nhanh.\n\n' +
+        'Màn Tổng quan sẽ báo **Còn tiêu được** bao nhiêu. Chạm từng mục trong Ngân sách để xem đã chi gì và sửa; khoản cố định (gửi gia đình, gym…) có nút **Ghi đã chi** cho nhanh.\n\n' +
         'Ngân sách vượt lương thì bấm **Giảm ăn tiêu cho vừa**: app giảm đều các mục ăn tiêu, cho xem trước rồi mới lưu.',
     },
 
@@ -1697,6 +1730,7 @@ export const L = {
     cardPay: 'Trả thẻ mà ghi là Chi → bị tính tiêu 2 lần. Bấm vào, đổi sang Chuyển',
     installment: 'Trả góp app đã tự cộng mỗi tháng → khoản này bị tính 2 lần. Bấm vào để xoá',
     loan: 'Cho mượn / trả nợ mà ghi là Chi → bị tính là tiêu. Nên ghi ở ô Nợ & cho vay',
+    repaid: '{person} trả, đã ghi ở Chia tiền → ví cộng 2 lần. Bấm vào để xoá',
     dismiss: 'Bỏ qua',
   },
 
@@ -1768,6 +1802,16 @@ export const L = {
     gotIt: 'Hiểu rồi',
     releases: [
       {
+        date: '2026-12-04',
+        items: [
+          'Ngân sách: chạm mục xem đã chi gì',
+          'Nhập sao kê không cộng trùng tiền bạn trả lại',
+          'Dò lệch số dư theo sao kê',
+          'Màn chính báo khoản thu bị cộng 2 lần',
+          'Hỏi trợ lý "Sao ví lệch?"',
+        ],
+      },
+      {
         date: '2026-11-16',
         items: [
           'Chia tiền: nhập được phần mình',
@@ -1791,6 +1835,7 @@ export const L = {
       bot: { title: 'Mới: Robot trợ lý tiền', text: 'Hỏi gì về tiền cũng được.' },
       receiptGroup: { title: 'Mới: 1 lần chuyển = 1 dòng', text: 'Chạm để xem lần chuyển này trả cho những khoản nào.' },
       cancel: { title: 'Mới: Đã huỷ', text: 'Đơn bị huỷ thì bật: giữ lại để xem nhưng không tính tiền.' },
+      budgetTxs: { title: 'Mới: Đã chi gì', text: 'Chạm một mục để xem các khoản đã chi.' },
       opening: { title: 'Mới: Tiền có từ trước', text: 'Bật nếu là tiền đã để dành từ trước, không tính vào tháng này.' },
     },
   },

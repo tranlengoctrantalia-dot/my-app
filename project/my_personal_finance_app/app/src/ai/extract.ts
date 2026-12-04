@@ -39,6 +39,8 @@ export interface Extracted {
   categoryId: string;
   accountId: string;
   sourceRef: string;
+  /** Số dư sau giao dịch nếu sao kê có cột số dư (để dò lệch). */
+  balance?: number | null;
 }
 
 /** Thu nhỏ ảnh chụp màn hình (cạnh dài ≤ 1568px) để gửi nhanh và rẻ hơn. */
@@ -66,6 +68,7 @@ function schemaFor(data: AppData) {
         categoryId: z.enum(spendIds as [string, ...string[]]),
         accountId: z.enum(accountIds as [string, ...string[]]),
         sourceRef: z.string().describe('Mã email (id) mà giao dịch được lấy ra; để chuỗi rỗng nếu lấy từ ảnh'),
+        balance: z.number().nullable().describe('Số dư SAU giao dịch nếu sao kê có cột số dư; không có thì null'),
       }),
     ),
   });
@@ -86,6 +89,7 @@ Quy tắc:
 - amount là số tiền VND dương (bỏ dấu chấm/phẩy ngăn cách, bỏ "VND"/"đ").
   TUYỆT ĐỐI không lấy số tài khoản, số thẻ, mã giao dịch / số tham chiếu, số điện thoại, số dư hay hạn mức làm amount.
 - type: "income" khi tiền vào (+, ghi có, nhận tiền, lương); "refund" khi là hoàn tiền của một khoản đã chi; còn lại là "expense".
+- balance: sao kê ví / tài khoản có cột số dư sau mỗi giao dịch thì ghi số đó (số nguyên VND); không có thì null. Không lấy số dư đầu kỳ / cuối kỳ làm dòng giao dịch.
 - merchant: tên ngắn, dễ đọc (vd "Shopee", "Grab", "Highlands", "Chuyển khoản cho Lan").
 - categoryId: chọn danh mục hợp nhất. Khoản thu phải dùng danh mục khoản thu; khoản chi/hoàn tiền dùng danh mục khoản chi.
 - accountId: suy ra từ tên ngân hàng / thẻ / ví trong nguồn; nếu không rõ chọn tài khoản hợp lý nhất.
@@ -109,11 +113,21 @@ export class AiError extends Error {}
 export type ExtractedList = { transactions: Extracted[] };
 
 /** Yêu cầu đã chuẩn bị sẵn, dùng chung cho mọi nhà cung cấp AI. */
-export interface AiRequest {
+export interface AiRequest<S extends z.ZodType = ReturnType<typeof schemaFor>> {
   system: string;
   images: ImageInput[];
   texts: string[];
-  schema: ReturnType<typeof schemaFor>;
+  schema: S;
+}
+
+/** Gọi nhà cung cấp AI đang chọn, trả về JSON đúng lược đồ `schema`. */
+export async function askStructured<S extends z.ZodType>(req: AiRequest<S>): Promise<z.infer<S>> {
+  const provider = getProvider();
+  const apiKey = getApiKey(provider);
+  if (!apiKey) throw new AiError(t(L.errors.noApiKey, { provider: provider === 'gemini' ? 'Gemini' : 'Claude' }));
+  return provider === 'gemini'
+    ? (await import('./gemini')).extractWithGemini(apiKey, getGeminiModel(), req)
+    : (await import('./claude')).extractWithClaude(apiKey, req);
 }
 
 export async function extractTransactions(

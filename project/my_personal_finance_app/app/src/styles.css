@@ -3907,3 +3907,75 @@ body:has(.pick-bar) .bot {
 .ledger__group[open] summary dt::before {
   content: '▾ ';
 }
+
+/* Nhập sao kê: gợi ý khớp dưới mỗi dòng + ô đối chiếu số dư (TASK-0017) */
+.import-row {
+  flex-wrap: wrap;
+}
+.import-suggest {
+  margin: -4px 0 8px 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.import-suggest b {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.balance-check {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.balance-check--ok {
+  border-color: color-mix(in srgb, var(--pos) 50%, transparent);
+}
+.balance-check--off {
+  border-color: color-mix(in srgb, var(--warn) 60%, transparent);
+}
+.balance-check__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.balance-check--ok .balance-check__head {
+  color: var(--pos);
+}
+.balance-check--off .balance-check__head {
+  color: var(--warn);
+}
+.balance-check__nums {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+.balance-check__nums b {
+  color: var(--text);
+}
+.balance-check__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.balance-check__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.balance-check__list li span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

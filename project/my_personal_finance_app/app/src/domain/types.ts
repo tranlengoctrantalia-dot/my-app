@@ -28,6 +28,8 @@ export interface Account {
     /** Giờ nhập số dư (ms): tiền trả lại ghi cùng ngày thì so giờ để biết trước hay sau mốc. */
     ts?: number;
   };
+  /** Lần đối chiếu số dư với sao kê gần nhất (lúc nhập sao kê có cột số dư). */
+  checked?: { date: ISODate; bank: number; app: number; from?: ISODate; at: number };
   /** Thẻ tín dụng: ngày chốt sao kê / ngày hạn trả riêng của thẻ này (bỏ trống = dùng ngày chung trong Cài đặt). */
   cutoffDay?: number;
   dueDay?: number;

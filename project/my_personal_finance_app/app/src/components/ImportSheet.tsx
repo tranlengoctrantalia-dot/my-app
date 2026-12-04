@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AiError, extractTransactions, fileToImage, type DocInput, type Extracted } from '../ai/extract';
 import { extractLocally } from '../ai/local';
 import { PdfSkipped, readPdf } from '../ai/pdf';
 import { getApiKey } from '../ai/key';
 import { todayISO } from '../domain/calc';
+import { aiSuggest } from '../ai/match';
+import { balanceCheck, matchRows, planImport, withImport, type Match, type Suggest } from '../domain/match';
 import { dm, money, uid } from '../domain/format';
 import type { Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
@@ -12,7 +14,7 @@ import { CatBadge, Icon } from './icons';
 import { TxForm } from './TxForm';
 import { Sheet, Info } from './ui';
 import { L } from '../labels';
-import { splitsOf } from '../domain/split';
+import { personName, splitsOf } from '../domain/split';
 // Đặt tên khác vì trong danh sách bên dưới đã có biến `t` (giao dịch).
 import { t as fill } from '../i18n';
 
@@ -26,6 +28,15 @@ interface Row {
   /** Số tiền lớn bất thường (thường là đọc nhầm số tài khoản / mã giao dịch). */
   odd: boolean;
   tx: Transaction;
+  /** Đã có trong app (tiền trả lại đã ghi / khoản trùng): bỏ tick sẵn. */
+  match?: Match;
+  /** Gợi ý ghi khác (trả lại, cho vay, bỏ qua); `useSuggest` = đang dùng. */
+  suggest?: Suggest;
+  useSuggest?: boolean;
+  /** Nguồn của sao kê + tiền vào (+) / ra (−) nguồn đó + số dư sau giao dịch (nếu sao kê có). */
+  stmtAccount: string;
+  effect: number;
+  balance?: number | null;
 }
 
 const MODE_KEY = 'vi-cua-nang/import-mode';
@@ -65,28 +76,53 @@ export function ImportSheet({ onClose, onOpenSettings }: { onClose: () => void; 
   const redactOn = data.settings.aiRedact !== false;
 
   const importedIds = new Set(data.transactions.map((t) => t.source?.match(/^gmail:(.+)$/)?.[1]).filter(Boolean) as string[]);
-  const isDup = (x: Extracted) => data.transactions.some((t) => t.date === x.date && Math.abs(t.amount) === x.amount);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [reanchor, setReanchor] = useState(false);
+
+  function build(x: Extracted, src?: string): Row {
+    const sign = x.type === 'refund' ? -1 : 1;
+    const tx: Transaction = {
+      id: uid(),
+      date: x.date,
+      merchant: x.merchant,
+      amount: sign * x.amount,
+      myShare: sign * x.amount,
+      categoryId: x.categoryId,
+      accountId: x.accountId,
+      reimbursed: 0,
+      kind: x.type === 'income' ? 'income' : undefined,
+      source: x.sourceRef ? `gmail:${x.sourceRef}` : src ?? `${mode}:file`,
+    };
+    const odd = x.amount >= ODD_AMOUNT;
+    return { key: tx.id, tx, dup: false, odd, checked: !odd, stmtAccount: x.accountId, effect: x.type === 'expense' ? -x.amount : x.amount, balance: x.balance };
+  }
+
+  /** Khớp lại với dữ liệu đã có (giữ gợi ý của AI). */
+  function rematch(list: Row[]): Row[] {
+    const res = matchRows(data, list.map((r) => r.tx));
+    return list.map((r, i) => {
+      const { match, suggest } = res[i];
+      const keepAi = r.suggest?.ai && !match ? r.suggest : undefined;
+      const sug = keepAi ?? suggest;
+      // Gợi ý chắc (đúng số người đó còn nợ) bật sẵn; nghi trùng khác ngày khác tên thì để người dùng tự chọn.
+      return { ...r, match, dup: !!match, suggest: sug, useSuggest: keepAi ? r.useSuggest : !!suggest && suggest.kind !== 'skip', checked: !match && !r.odd };
+    });
+  }
 
   function show(list: Extracted[], src?: string) {
-    setRows(
-      list.map((x) => {
-        const sign = x.type === 'refund' ? -1 : 1;
-        const tx: Transaction = {
-          id: uid(),
-          date: x.date,
-          merchant: x.merchant,
-          amount: sign * x.amount,
-          myShare: sign * x.amount,
-          categoryId: x.categoryId,
-          accountId: x.accountId,
-          reimbursed: 0,
-          kind: x.type === 'income' ? 'income' : undefined,
-          source: x.sourceRef ? `gmail:${x.sourceRef}` : src ?? `${mode}:file`,
-        };
-        const odd = x.amount >= ODD_AMOUNT;
-        return { key: tx.id, tx, dup: isDup(x), odd, checked: !isDup(x) && !odd };
-      }),
-    );
+    const built = rematch(list.map((x) => build(x, src)));
+    setRows(built);
+    // Bước 2: AI đoán các dòng còn mơ hồ (tiền vào chưa rõ ai trả, tiền chuyển cho người).
+    const PERSON = /^[A-ZĐÀ-Ỹ][A-ZĐÀ-Ỹ ]+$|^[A-ZĐ][a-zà-ỹ]+( [A-ZĐ][a-zà-ỹ]+)+$/u;
+    const ask = built
+      .map((r, i) => ({ i, tx: r.tx, r }))
+      .filter(({ r }) => !r.match && !r.suggest && (r.tx.kind === 'income' || PERSON.test(r.tx.merchant.trim())))
+      .slice(0, 40);
+    if (mode !== 'ai' || !hasKey || !ask.length) return;
+    setAiBusy(true);
+    aiSuggest(data, ask)
+      .then((m) => setRows((rs) => rs && rs.map((r, i) => (m.has(i) && !r.match && !r.suggest ? { ...r, suggest: m.get(i), useSuggest: false } : r))))
+      .finally(() => setAiBusy(false));
   }
   const [editing, setEditing] = useState<Row | null>(null);
   const update = (key: string, patch: Partial<Row>) => setRows((rs) => rs!.map((x) => (x.key === key ? { ...x, ...patch } : x)));
@@ -173,15 +209,39 @@ ${pdf.text}`;
     }, T.busyGmail);
   }
 
+  // Dữ liệu sau khi lưu: để xem trước số dư.
+  const plan = useMemo(() => planImport(data, rows ?? []), [data, rows]);
+  const report = useMemo(() => {
+    const withBal = (rows ?? []).filter((r) => typeof r.balance === 'number');
+    if (!withBal.length) return undefined;
+    // Nguồn có nhiều dòng số dư nhất = nguồn của sao kê.
+    const count = new Map<string, number>();
+    for (const r of withBal) count.set(r.stmtAccount, (count.get(r.stmtAccount) ?? 0) + 1);
+    const acc = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    const lines = withBal.filter((r) => r.stmtAccount === acc).map((r) => ({ date: r.tx.date, effect: r.effect, balance: r.balance as number }));
+    return balanceCheck(withImport(data, plan), acc, lines);
+  }, [data, rows, plan]);
+
   function save() {
-    const txs: Transaction[] = (rows ?? []).filter((r) => r.checked).map((r) => r.tx);
-    if (txs.length) dispatch({ type: 'addTxs', txs });
+    if (plan.add.length || plan.update.length) dispatch({ type: 'applyImport', accounts: [], add: plan.add, update: plan.update });
+    const acc = report && data.accounts.find((a) => a.id === report.accountId);
+    if (acc && report?.last && !report.noAnchor)
+      dispatch({ type: 'upsertAccount', account: { ...acc, checked: { date: report.last.date, bank: report.last.bank, app: report.last.app, from: report.from, at: Date.now() } } });
+    if (acc && report?.last && reanchor) dispatch({ type: 'setBalance', accountId: acc.id, balance: report.last.bank, date: report.last.date });
     // Chỉ ghi nhớ "lần đọc trước" khi đã lưu, để lần sau "Từ lần trước" không bỏ sót email chưa nhập.
     if (fromGmail.current) dispatch({ type: 'settings', patch: { gmailLastRead: todayISO() } });
     onClose();
   }
 
   const checked = rows?.filter((r) => r.checked).length ?? 0;
+  const sugLabel = (sg: Suggest) => {
+    if (sg.kind === 'skip') return T.sugSkip;
+    const who = personName(data.settings, sg.person);
+    if (sg.kind === 'lend') return fill(T.sugLend, { person: who });
+    const of = sg.txId ? data.transactions.find((t) => t.id === sg.txId) : undefined;
+    return of ? fill(T.sugRepayTx, { person: who, merchant: `${of.merchant} ${dm(of.date)}` }) : fill(T.sugRepay, { person: who });
+  };
+  const accName = (id: string) => account(id)?.name ?? '';
 
   return (
     <Sheet title={T.title} onClose={onClose}>
@@ -275,6 +335,7 @@ ${pdf.text}`;
           </>
         ) : (
           <>
+            <Info>{T.matchInfo}</Info>
             {/* Nguồn tiền: đoán theo tên ngân hàng/thẻ trong email hoặc tên file — chạm để đổi cho tất cả. */}
             <div className="src-bar">
               <span className="src-bar__label">{T.source}</span>
@@ -284,8 +345,8 @@ ${pdf.text}`;
                     key={a.id}
                     type="button"
                     className="chip"
-                    aria-pressed={rows.every((r) => r.tx.accountId === a.id)}
-                    onClick={() => setRows((rs) => rs!.map((x) => ({ ...x, tx: { ...x.tx, accountId: a.id } })))}
+                    aria-pressed={rows.every((r) => r.stmtAccount === a.id)}
+                    onClick={() => setRows((rs) => rematch(rs!.map((x) => ({ ...x, stmtAccount: a.id, tx: { ...x.tx, accountId: a.id } }))))}
                   >
                     {a.name}
                   </button>
@@ -313,7 +374,8 @@ ${pdf.text}`;
                         <span className="tx__meta">
                           {dm(t.date)} · {category(t.categoryId)?.name} · {account(t.accountId)?.name}
                           {shared && <span className="tag">{T.tagShared}</span>}
-                          {r.dup && <span className="tag tag--warn">{T.tagDup}</span>}
+                          {r.match?.kind === 'same' && <span className="tag tag--warn">{T.tagSame}</span>}
+                          {r.match?.kind === 'paid' && <span className="tag tag--warn">{fill(T.tagPaid, { person: personName(data.settings, r.match.person) })}</span>}
                           {r.odd && Math.abs(t.amount) >= ODD_AMOUNT && <span className="tag tag--warn">{T.tagOdd}</span>}
                         </span>
                       </span>
@@ -325,10 +387,25 @@ ${pdf.text}`;
                         {shared ? <small>{fill(T.mine, { amount: money(t.myShare) })}</small> : <small className="import-edit">{T.edit}</small>}
                       </span>
                     </button>
+                    {r.suggest && !r.match && (
+                      <button
+                        type="button"
+                        className="chip import-suggest"
+                        aria-pressed={!!r.useSuggest}
+                        aria-label={T.sugUse}
+                        onClick={() => update(r.key, { useSuggest: !r.useSuggest, checked: true })}
+                      >
+                        <Icon name={r.useSuggest ? 'check' : 'add'} size={16} />
+                        {r.suggest.ai && <b>AI</b>} {sugLabel(r.suggest)}
+                        {r.suggest.reason && <Info>{r.suggest.reason}</Info>}
+                      </button>
+                    )}
                   </li>
                 );
               })}
             </ul>
+            {aiBusy && <p className="busy">{T.busyMatch}</p>}
+            {report?.last && <BalancePanel report={report} name={accName(report.accountId)} reanchor={reanchor} setReanchor={setReanchor} />}
             <button className="btn btn--primary btn--block" disabled={!checked} onClick={save}>
               {fill(T.add, { n: checked })}
             </button>
@@ -355,6 +432,69 @@ ${pdf.text}`;
   );
 }
 
+
+/** Ô đối chiếu số dư với sao kê: khớp ✓, hoặc lệch bao nhiêu, từ ngày nào, khoản nào nghi. */
+function BalancePanel({
+  report,
+  name,
+  reanchor,
+  setReanchor,
+}: {
+  report: NonNullable<ReturnType<typeof balanceCheck>>;
+  name: string;
+  reanchor: boolean;
+  setReanchor: (v: boolean) => void;
+}) {
+  const B = T.balance;
+  const last = report.last!;
+  const ok = !report.noAnchor && last.diff === 0;
+  return (
+    <section className={`balance-check ${ok ? 'balance-check--ok' : 'balance-check--off'}`}>
+      <div className="balance-check__head">
+        <Icon name={ok ? 'check' : 'warning'} size={18} />
+        <b>
+          {report.noAnchor
+            ? fill(B.noAnchor, { date: dm(last.date), amount: money(last.bank) })
+            : ok
+              ? fill(B.ok, { date: dm(last.date) })
+              : fill(B.off, { amount: money(Math.abs(last.diff)), date: dm(last.date) })}
+        </b>
+        <Info>{B.info}</Info>
+      </div>
+      {!ok && !report.noAnchor && (
+        <>
+          <div className="balance-check__nums">
+            <span>
+              {B.bank} <b>{money(last.bank)}</b>
+            </span>
+            <span>
+              {B.app} <b>{money(last.app)}</b>
+            </span>
+          </div>
+          {report.from && <small className="muted">{fill(B.from, { date: dm(report.from) })}</small>}
+          {report.suspects.length > 0 && (
+            <ul className="balance-check__list">
+              {report.suspects.map((m, k) => (
+                <li key={k} className={m.exact ? 'neg' : ''}>
+                  <span>
+                    {dm(m.date)} · {m.label}
+                  </span>
+                  <span>{(m.amount > 0 ? '+' : '−') + money(Math.abs(m.amount))}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {!ok && (
+        <label className="check-row">
+          <input type="checkbox" checked={reanchor} onChange={(e) => setReanchor(e.target.checked)} />
+          <span>{fill(B.reanchor, { name })}</span>
+        </label>
+      )}
+    </section>
+  );
+}
 
 const RANGES: { id: 'since' | 7 | 30 | 90; label: string }[] = [
   { id: 'since', label: T.limits.rangeSince },

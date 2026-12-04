@@ -1,11 +1,12 @@
 /** Gọi Claude để trích xuất giao dịch (trình duyệt gọi thẳng API bằng key của người dùng). */
 import Anthropic from '@anthropic-ai/sdk';
+import type { z } from 'zod';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import { AiError, type AiRequest, type ExtractedList } from './extract';
+import { AiError, type AiRequest } from './extract';
 import { L } from '../labels';
 import { t } from '../i18n';
 
-export async function extractWithClaude(apiKey: string, req: AiRequest): Promise<ExtractedList> {
+export async function extractWithClaude<S extends z.ZodType>(apiKey: string, req: AiRequest<S>): Promise<z.infer<S>> {
   // App chỉ chạy trên máy người dùng với key của chính họ, nên cho phép gọi từ trình duyệt.
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
 

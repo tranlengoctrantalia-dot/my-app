@@ -3,6 +3,7 @@ import { starterCategories, starterData } from './data/starter';
 import { mergeSamePeople, migratePeople, migratePresets } from './domain/split';
 import type { Account, AppData, Budget, Category, Goal, Installment, Recurring, Settings, Transaction } from './domain/types';
 import { adjustFor, balanceAnchor, recurringDue } from './domain/calc';
+import { endOfDayTs, withImport } from './domain/match';
 import { findPreset, splitByRatio } from './domain/split';
 import { uid } from './domain/format';
 
@@ -32,7 +33,10 @@ type Action =
   /** Tự ghi các khoản định kỳ đã tới ngày (gọi khi mở app). */
   | { type: 'postRecurring'; today: string }
   /** Nhập số dư hiện tại của một nguồn (undefined = thôi theo dõi số dư). */
-  | { type: 'setBalance'; accountId: string; balance: number | undefined }
+  /** `date`: số dư lấy từ sao kê, đúng vào cuối ngày đó (bỏ trống = hôm nay). */
+  | { type: 'setBalance'; accountId: string; balance: number | undefined; date?: string }
+  /** Lưu kết quả nhập sao kê một lượt: ví mới, khoản mới, khoản sửa (ghi tiền trả lại). */
+  | { type: 'applyImport'; accounts: Account[]; add: Transaction[]; update: Transaction[] }
   | { type: 'replace'; data: AppData };
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
@@ -91,6 +95,8 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
       return { ...s, transactions: s.transactions.filter((t) => t.id !== a.id) };
     case 'addTxs':
       return { ...s, transactions: [...s.transactions, ...a.txs] };
+    case 'applyImport':
+      return withImport(s, { add: a.add, update: a.update }, a.accounts);
     case 'upsertAccount':
       return { ...s, accounts: upsert(s.accounts, a.account) };
     case 'deleteAccount':
@@ -160,8 +166,8 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
           acc.id === a.accountId
             ? {
                 ...acc,
-                balanceAdjust: a.balance === undefined ? undefined : adjustFor(s, acc.id, a.balance),
-                balanceAt: a.balance === undefined ? undefined : balanceAnchor(s, acc.id, a.balance),
+                balanceAdjust: a.balance === undefined ? undefined : adjustFor(s, acc.id, a.balance, a.date),
+                balanceAt: a.balance === undefined ? undefined : a.date ? balanceAnchor(s, acc.id, a.balance, a.date, endOfDayTs(a.date)) : balanceAnchor(s, acc.id, a.balance),
               }
             : acc,
         ),
