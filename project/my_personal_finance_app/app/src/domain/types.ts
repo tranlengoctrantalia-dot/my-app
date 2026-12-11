@@ -30,6 +30,8 @@ export interface Account {
   };
   /** Lần đối chiếu số dư với sao kê gần nhất (lúc nhập sao kê có cột số dư). */
   checked?: { date: ISODate; bank: number; app: number; from?: ISODate; at: number };
+  /** Thẻ tín dụng: số phải trả trên sao kê ngân hàng mà người dùng đã xác nhận, theo kỳ. Chưa có = "Chưa chốt". */
+  confirmed?: Record<PeriodKey, number>;
   /** Thẻ tín dụng: ngày chốt sao kê / ngày hạn trả riêng của thẻ này (bỏ trống = dùng ngày chung trong Cài đặt). */
   cutoffDay?: number;
   dueDay?: number;
@@ -72,6 +74,8 @@ export interface PaidEntry {
   /** Phần trả dư (vượt số nợ) trong lần này: không tính vào nợ, vẫn cộng vào ví. */
   extra?: number;
   ts: number;
+  /** "Để riêng trả thẻ": tiền này vào ví nhưng giữ để trả thẻ (id thẻ), không tính là tiền tiêu được. */
+  forCard?: string;
 }
 
 /** Người hay chia tiền cùng: người yêu, bạn bè, gia đình, công ty… */

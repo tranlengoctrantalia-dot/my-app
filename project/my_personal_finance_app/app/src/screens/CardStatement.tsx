@@ -12,6 +12,9 @@ import { L } from '../labels';
 import { t } from '../i18n';
 import { budgetRoom } from '../domain/coach';
 import { personName, splitsOf } from '../domain/split';
+import { cardReserves } from '../domain/reserve';
+import { CardReserveCard } from '../components/Reserve';
+import { todayISO } from '../domain/calc';
 
 export function CardStatement({
   period,
@@ -111,6 +114,9 @@ export function CardStatement({
           <Icon name="plus" />
         </button>
       </div>
+
+      {/* TASK-0019: mỗi thẻ còn phải trả bao nhiêu (mọi kỳ chưa trả xong), xác nhận số sao kê, tiền người khác trả lại. */}
+      <CardReserveCard reserves={cardReserves(data, todayISO()).filter((r) => all || r.card.id === accountId)} />
 
       <Card tone="accent">
         <p className="eyebrow">{t(L.card.due, { date: dm(info.due) })}</p>

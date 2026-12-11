@@ -1796,6 +1796,74 @@ export const L = {
     totalIn: 'Sẽ nhận',
   },
 
+  /* ============ CÒN TIÊU ĐƯỢC · THẺ CẦN CHỪA · ĐỂ DÀNH (TASK-0019) ============ */
+  reserve: {
+    // Ô lớn ở Tổng quan
+    pending: 'Chưa chốt',
+    pendingHint: 'Xác nhận sao kê {cards} →',
+    short: 'Thiếu {amount}',
+    // Bảng chạm vào ô lớn: cách tính
+    sheetTitle: 'Còn tiêu được',
+    cash: 'Tiền đang có',
+    cashSettings: 'Tiền đang có (nhập ở Cài đặt)',
+    fixed: 'Cố định còn phải chi',
+    cards: 'Tiền thẻ cần chừa',
+    saving: 'Để dành còn thiếu',
+    setAway: 'Đã cất vào Mục tiêu',
+    free: 'Tiền rảnh',
+    budgetLeft: 'Ngân sách ăn tiêu còn',
+    result: 'Còn tiêu được',
+    byCash: 'Lấy số nhỏ hơn: tiền rảnh',
+    byBudget: 'Lấy số nhỏ hơn: ngân sách',
+    info: 'Chỉ tính tiền đang có thật trong ví và tài khoản. Tiền người khác còn nợ và lương chưa về không tính. Ngân sách còn nhiều mà tiền rảnh ít thì lấy tiền rảnh.',
+    openBudget: 'Xem ngân sách',
+    openCards: 'Xem thẻ',
+    // 2 dòng dưới ô lớn
+    cardsRow: 'Tiền thẻ cần chừa',
+    cardsNeed: 'Cần lấy thêm {amount} từ tiền mình',
+    cardsNone: 'Không còn phải trả',
+    goalRow: 'Để dành tháng {m}',
+    goalReached: 'Đã đạt ✓',
+    goalSub: 'Đã chuyển {done} / {target}',
+    goalEmpty: 'Chưa đặt · chạm để đặt',
+    // Bảng Để dành
+    goalTitle: 'Để dành tháng {m}',
+    goalInfo: 'Chỉ "Đã đạt" khi đã chuyển thật. Đặt số ở đây là đặt ngân sách tháng này, chưa phải đã để dành.',
+    goalTarget: 'Mục tiêu',
+    goalDone: 'Đã chuyển {amount}',
+    goalLeft: 'còn {amount}',
+    goalPay: 'Đã chuyển {amount}',
+    goalLineDone: 'Đủ ✓',
+    goalFrom: 'Tiền ra từ',
+    // Màn Thẻ: từng thẻ
+    title: 'Tiền thẻ cần chừa',
+    left: 'Còn phải trả',
+    due: 'Hạn {date}',
+    running: 'Đang quẹt',
+    unconfirmed: 'Chưa chốt',
+    confirmed: 'Đã chốt',
+    confirm: 'Xác nhận số sao kê',
+    aside: 'Đã để riêng trả thẻ',
+    need: 'Cần lấy thêm từ tiền mình',
+    periodLine: 'Kỳ hạn {date}',
+    cardInfo: 'Mỗi thẻ: còn phải trả của các kỳ chưa trả xong (cả kỳ đang quẹt). Trả góp đã nằm trong sao kê, không cộng thêm. Qua ngày chốt thì xác nhận số trên sao kê ngân hàng.',
+    // Xác nhận số sao kê
+    confirmTitle: 'Sao kê {card} · hạn {date}',
+    confirmLabel: 'Số phải trả trên sao kê ngân hàng',
+    confirmApp: 'App tính {amount}',
+    confirmSave: 'Xác nhận',
+    confirmUndo: 'Bỏ xác nhận',
+    // Tiền người khác trả lại (khoản quẹt thẻ này)
+    owedTitle: 'Người khác còn nợ trên thẻ',
+    received: 'Đã nhận',
+    keepForCard: 'Để riêng trả thẻ',
+    receiveTitle: '{name} trả lại',
+    receiveAmount: 'Số tiền',
+    receiveInfoReceived: 'Tiền vào ví, thành tiền tiêu được.',
+    receiveInfoKeep: 'Tiền vào ví nhưng giữ để trả thẻ {card}: giảm số phải lấy thêm từ tiền mình.',
+    receiveSave: 'Lưu',
+  },
+
   /* ============ CÓ GÌ MỚI ============ */
   /* Mỗi lần có tính năng mới: thêm 1 đợt lên ĐẦU `releases` (chỉ tên, 1 dòng),
    * và 1 câu trong `tips` — app khoanh sáng đúng nút đó lần đầu người dùng tới màn ấy. */
@@ -1803,6 +1871,10 @@ export const L = {
     title: 'Có gì mới',
     gotIt: 'Hiểu rồi',
     releases: [
+      {
+        date: '2026-12-11',
+        items: ['Còn tiêu được tính theo tiền thật', 'Tiền thẻ cần chừa từng thẻ', 'Để riêng tiền trả thẻ', 'Để dành tháng: chỉ đạt khi đã chuyển'],
+      },
       {
         date: '2026-12-04',
         items: [
@@ -1837,6 +1909,8 @@ export const L = {
       bot: { title: 'Mới: Robot trợ lý tiền', text: 'Hỏi gì về tiền cũng được.' },
       receiptGroup: { title: 'Mới: 1 lần chuyển = 1 dòng', text: 'Chạm để xem lần chuyển này trả cho những khoản nào.' },
       cancel: { title: 'Mới: Đã huỷ', text: 'Đơn bị huỷ thì bật: giữ lại để xem nhưng không tính tiền.' },
+      keepForCard: { title: 'Mới: Để riêng trả thẻ', text: 'Bạn trả lại tiền quẹt thẻ: giữ riêng để trả thẻ, khác với Đã nhận.' },
+      reserveRows: { title: 'Mới: Thẻ cần chừa · Để dành', text: 'Chạm để xem từng thẻ, hoặc đánh dấu đã chuyển để dành.' },
       budgetTxs: { title: 'Mới: Đã chi gì', text: 'Chạm một mục để xem các khoản đã chi.' },
       opening: { title: 'Mới: Tiền có từ trước', text: 'Bật nếu là tiền đã để dành từ trước, không tính vào tháng này.' },
     },

@@ -3979,3 +3979,61 @@ body:has(.pick-bar) .bot {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* TASK-0019: Tiền thẻ cần chừa · Để dành */
+.reserve-rows__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.reserve-cards {
+  display: grid;
+  gap: 18px;
+}
+.reserve-card + .reserve-card {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.reserve-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.reserve-card .row-btn:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.tag--ok {
+  color: var(--pos);
+  background: color-mix(in srgb, var(--pos) 15%, transparent);
+}
+.owed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+}
+.owed-row > span:first-child {
+  display: grid;
+}
+.owed-row small {
+  color: var(--muted);
+}
+.owed-row__btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.save-line {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
