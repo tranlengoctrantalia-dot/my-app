@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { isTouch } from '../viewport';
-import { payables, receivables, repayAccount, todayISO } from '../domain/calc';
-import { dm, money } from '../domain/format';
+import { monthOf, payables, receivables, repayAccount, todayISO } from '../domain/calc';
+import { dm, money, periodLabel } from '../domain/format';
 import type { Counterparty, Transaction, TxSplit } from '../domain/types';
 import { useStore } from '../store';
 import { payOldestFirst, personName, receiptsOf, received, setPaid, splitsOf, undoReceipt, type Receipt } from '../domain/split';
@@ -11,6 +11,32 @@ import { NewTip } from '../components/WhatsNew';
 import { Icon } from '../components/icons';
 import { L } from '../labels';
 import { t, Rich } from '../i18n';
+
+/** Nhãn ngắn của tháng: T12 (năm khác thì T12/25). */
+const monthChip = (p: string) => {
+  const m = Number(p.slice(5, 7));
+  return p.slice(0, 4) === todayISO().slice(0, 4) ? t(L.split.monthChip, { m }) : t(L.split.monthChipYear, { m, y: p.slice(2, 4) });
+};
+
+/** Gom danh sách theo tháng (mới nhất lên đầu). */
+function byMonth<T>(items: T[], dateOf: (x: T) => string) {
+  const m = new Map<string, T[]>();
+  for (const x of items) {
+    const k = monthOf(dateOf(x));
+    m.set(k, [...(m.get(k) ?? []), x]);
+  }
+  return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+}
+
+/** Dòng tiêu đề tháng trong danh sách, kèm tổng. */
+function MonthHead({ p, amount, tone }: { p: string; amount?: number; tone?: string }) {
+  return (
+    <li className="month-head">
+      <span>{periodLabel(p)}</span>
+      {amount !== undefined && <b className={tone}>{money(amount)}</b>}
+    </li>
+  );
+}
 
 /** Phần của một người trong một khoản. */
 const partOf = (tx: Transaction, who: Counterparty) => splitsOf(tx).find((x) => x.person === who);
@@ -37,6 +63,8 @@ export function Split() {
   const [showDone, setShowDone] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [histAll, setHistAll] = useState(false);
+  // Tháng của giao dịch đang xem ('' = tất cả).
+  const [pickedMonth, setMonth] = useState('');
   const name = (c?: Counterparty) => personName(data.settings, c);
 
   const all = owedToMe.filter((tx) => who && partOf(tx, who)).sort((a, b) => b.date.localeCompare(a.date));
@@ -47,10 +75,15 @@ export function Split() {
   const open = all.filter((tx) => left(tx) !== 0);
   const done = all.filter((tx) => left(tx) === 0);
   const total = rec.byPerson.find((p) => p.id === who)?.amount ?? 0;
+  // Các tháng còn khoản nợ (mới nhất trước); chọn tháng không còn nợ thì về Tất cả.
+  const months = [...new Set(open.map((tx) => monthOf(tx.date)))].sort().reverse();
+  const month = months.includes(pickedMonth) ? pickedMonth : '';
+  const inMonth = (tx: Transaction) => !month || monthOf(tx.date) === month;
+  const openShown = open.filter(inMonth);
+  const doneShown = done.filter(inMonth);
+  const shownTotal = month ? openShown.reduce((a, tx) => a + left(tx), 0) : total;
   // Lịch sử nhận tiền: của người đang chọn, hoặc mọi người chung một danh sách (mới nhất lên đầu).
-  const history = (histAll ? ids : who ? [who] : [])
-    .flatMap((p) => receiptsOf(owedToMe, p).map((r) => ({ r, person: p })))
-    .sort((a, b) => b.r.ts - a.r.ts);
+  const history = (histAll ? ids : who ? [who] : []).flatMap((p) => receiptsOf(owedToMe, p).map((r) => ({ r, person: p }))).sort((a, b) => b.r.ts - a.r.ts);
 
   const loanButtons = (
     <div className="loan-actions">
@@ -73,7 +106,10 @@ export function Split() {
                 <span>
                   <b>{name(p.person)}</b>
                   <small>
-                    {t(L.loan.owedLine, { date: dm(tx.date), amount: money(tx.amount) })}
+                    {t(L.loan.owedLine, {
+                      date: dm(tx.date),
+                      amount: money(tx.amount),
+                    })}
                     {p.paid > 0 && ` · ${t(L.split.paidSoFar, { amount: money(p.paid) })}`}
                   </small>
                 </span>
@@ -103,10 +139,22 @@ export function Split() {
     );
 
   function settleAll() {
-    if (!confirm(t(L.split.settleAllConfirm, { name: name(who), amount: money(total) }))) return;
-    // Cùng một giờ ghi → hiện là một lần nhận trong lịch sử.
+    if (
+      !confirm(
+        t(L.split.settleAllConfirm, {
+          name: name(who),
+          amount: money(shownTotal),
+        }),
+      )
+    )
+      return;
+    // Cùng một giờ ghi → hiện là một lần nhận trong lịch sử. Đang xem 1 tháng thì chỉ trả đủ tháng đó.
     const ts = Date.now();
-    for (const tx of open) dispatch({ type: 'upsertTx', tx: withPaid(tx, who!, received(partOf(tx, who!)!) + left(tx), ts) });
+    for (const tx of openShown)
+      dispatch({
+        type: 'upsertTx',
+        tx: withPaid(tx, who!, received(partOf(tx, who!)!) + left(tx), ts),
+      });
   }
 
   return (
@@ -123,8 +171,16 @@ export function Split() {
         </div>
       )}
       <Card tone="accent">
-        <p className="eyebrow">{t(L.split.owes, { name: name(who) })}</p>
-        <p className="hero-amount">{money(total)}</p>
+        <p className="eyebrow">
+          {month
+            ? t(L.split.owesMonth, {
+                name: name(who),
+                m: Number(month.slice(5, 7)),
+              })
+            : t(L.split.owes, { name: name(who) })}
+        </p>
+        <p className="hero-amount">{money(shownTotal)}</p>
+        {month && <p className="muted">{t(L.split.allTotal, { amount: money(total) })}</p>}
         {open.length > 0 && (
           <div className="loan-actions">
             <button className="btn btn--on-accent" data-tour="receive" onClick={() => setReceiving(true)}>
@@ -139,35 +195,59 @@ export function Split() {
       {open.length > 0 && <NewTip id="receive" target="[data-tour='receive']" />}
       {open.length === 0 && history.length > 0 && <NewTip id="history" target="[data-tour='history']" />}
       {iOwe}
-      <Card title={t(L.split.pending, { count: open.length })}>
-        {open.length === 0 ? (
+      {months.length > 1 && <NewTip id="owedMonths" target=".month-select" />}
+      <Card
+        title={t(L.split.pending, { count: openShown.length })}
+        action={
+          months.length > 1 && (
+            <label className="month-select">
+              <select aria-label={L.split.monthPick} value={month} onChange={(e) => setMonth(e.target.value)}>
+                <option value="">{L.split.monthAll}</option>
+                {months.map((p) => (
+                  <option key={p} value={p}>
+                    {monthChip(p)}
+                  </option>
+                ))}
+              </select>
+              <Icon name="right" size={14} className="chevron chevron--open" />
+            </label>
+          )
+        }
+      >
+        {openShown.length === 0 ? (
           <Empty art="handshake">{L.split.noDebt}</Empty>
         ) : (
           <ul className="plain-list">
-            {open.map((tx) => {
-              const p = partOf(tx, who)!;
-              return (
-                <li key={tx.id}>
-                  <button className="row-btn" onClick={() => setPaying(tx)}>
-                    <span>
-                      <b>{tx.merchant}</b>
-                      <small>
-                        {t(L.split.pendingLine, { date: dm(tx.date), amount: money(tx.amount) })}
-                        {splitsOf(tx).length > 1 && ` · ${t(L.split.withOthers, { n: splitsOf(tx).length - 1 })}`}
-                        {p.paid > 0 && ` · ${t(L.split.paidSoFar, { amount: money(p.paid) })}`}
-                      </small>
-                    </span>
-                    <b>{money(p.amount - p.paid)}</b>
-                  </button>
-                </li>
-              );
-            })}
+            {byMonth(openShown, (tx) => tx.date).flatMap(([p, txs]) => [
+              <MonthHead key={p} p={p} amount={txs.reduce((a, tx) => a + left(tx), 0)} />,
+              ...txs.map((tx) => {
+                const p = partOf(tx, who)!;
+                return (
+                  <li key={tx.id}>
+                    <button className="row-btn" onClick={() => setPaying(tx)}>
+                      <span>
+                        <b>{tx.merchant}</b>
+                        <small>
+                          {t(L.split.pendingLine, {
+                            date: dm(tx.date),
+                            amount: money(tx.amount),
+                          })}
+                          {splitsOf(tx).length > 1 && ` · ${t(L.split.withOthers, { n: splitsOf(tx).length - 1 })}`}
+                          {p.paid > 0 && ` · ${t(L.split.paidSoFar, { amount: money(p.paid) })}`}
+                        </small>
+                      </span>
+                      <b>{money(p.amount - p.paid)}</b>
+                    </button>
+                  </li>
+                );
+              }),
+            ])}
           </ul>
         )}
       </Card>
-      {done.length > 0 && (
+      {doneShown.length > 0 && (
         <Card
-          title={t(L.split.done, { count: done.length })}
+          title={t(L.split.done, { count: doneShown.length })}
           action={
             <button className="link" onClick={() => setShowDone((v) => !v)}>
               {showDone ? L.split.hide : L.split.show}
@@ -176,17 +256,24 @@ export function Split() {
         >
           {showDone && (
             <ul className="plain-list">
-              {done.map((tx) => (
-                <li key={tx.id}>
-                  <button className="row-btn" onClick={() => setPaying(tx)}>
-                    <span>
-                      <b>{tx.merchant}</b>
-                      <small>{dm(tx.date)}</small>
-                    </span>
-                    <span className="pos">{t(L.split.paidMark, { amount: money(received(partOf(tx, who)!)) })}</span>
-                  </button>
-                </li>
-              ))}
+              {byMonth(doneShown, (tx) => tx.date).flatMap(([p, txs]) => [
+                <MonthHead key={p} p={p} />,
+                ...txs.map((tx) => (
+                  <li key={tx.id}>
+                    <button className="row-btn" onClick={() => setPaying(tx)}>
+                      <span>
+                        <b>{tx.merchant}</b>
+                        <small>{dm(tx.date)}</small>
+                      </span>
+                      <span className="pos">
+                        {t(L.split.paidMark, {
+                          amount: money(received(partOf(tx, who)!)),
+                        })}
+                      </span>
+                    </button>
+                  </li>
+                )),
+              ])}
             </ul>
           )}
         </Card>
@@ -203,9 +290,10 @@ export function Split() {
           }
         >
           <ul className="plain-list" data-tour="history">
-            {history.map(({ r, person }) => (
-              <ReceiptRow key={`${person}:${r.ts}`} r={r} person={person} showName={histAll} txs={owedToMe} />
-            ))}
+            {byMonth(history, (h) => h.r.date).flatMap(([p, hs]) => [
+              <MonthHead key={p} p={p} amount={hs.reduce((a, h) => a + h.r.total, 0)} tone="pos" />,
+              ...hs.map(({ r, person }) => <ReceiptRow key={`${person}:${r.ts}`} r={r} person={person} showName={histAll} txs={owedToMe} />),
+            ])}
           </ul>
         </Card>
       )}
@@ -262,11 +350,19 @@ function ReceiveForm({ txs, who, onClose }: { txs: Transaction[]; who: Counterpa
   const { data, dispatch } = useStore();
   const [value, setValue] = useState(0);
   const r = value > 0 ? payOldestFirst(txs, who, value, todayISO()) : undefined;
-  const preview = r && [
-    r.full > 0 && t(L.split.receiveFull, { n: r.full }),
-    r.partial && t(L.split.receivePartial, { merchant: r.partial.tx.merchant, left: money(r.partial.left) }),
-    r.extra > 0 && t(L.split.receiveExtra, { amount: money(r.extra) }),
-  ].filter(Boolean).join(' · ');
+  const preview =
+    r &&
+    [
+      r.full > 0 && t(L.split.receiveFull, { n: r.full }),
+      r.partial &&
+        t(L.split.receivePartial, {
+          merchant: r.partial.tx.merchant,
+          left: money(r.partial.left),
+        }),
+      r.extra > 0 && t(L.split.receiveExtra, { amount: money(r.extra) }),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   return (
     <Sheet title={t(L.split.receiveTitle, { name: personName(data.settings, who) })} onClose={onClose}>
       <form
@@ -304,7 +400,15 @@ function ReceiptRow({ r, person, showName, txs }: { r: Receipt; person: Counterp
   const { data, dispatch } = useStore();
   const wallet = data.accounts.find((a) => a.id === repayAccount(data, r.items[0].tx))?.name ?? '';
   function remove() {
-    if (!confirm(t(L.split.historyUndoConfirm, { date: dm(r.date), amount: money(r.total) }))) return;
+    if (
+      !confirm(
+        t(L.split.historyUndoConfirm, {
+          date: dm(r.date),
+          amount: money(r.total),
+        }),
+      )
+    )
+      return;
     for (const tx of undoReceipt(txs, person, r.ts)) dispatch({ type: 'upsertTx', tx });
   }
   return (
@@ -316,7 +420,13 @@ function ReceiptRow({ r, person, showName, txs }: { r: Receipt; person: Counterp
               {dm(r.date)}
               {showName && ` · ${personName(data.settings, person)}`}
             </b>
-            <small>{t(L.split.historyMeta, { time: hm(r.ts), wallet, n: r.items.length })}</small>
+            <small>
+              {t(L.split.historyMeta, {
+                time: hm(r.ts),
+                wallet,
+                n: r.items.length,
+              })}
+            </small>
           </span>
           <b className={r.total > 0 ? 'pos' : 'neg'}>{(r.total > 0 ? '+' : '−') + money(Math.abs(r.total))}</b>
         </summary>

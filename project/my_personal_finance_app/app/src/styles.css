@@ -4037,3 +4037,46 @@ body:has(.pick-bar) .bot {
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
 }
+
+/* TASK-0020: tiêu đề tháng trong danh sách Chia tiền */
+.plain-list .month-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 12px 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 0;
+}
+.plain-list .month-head b {
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.month-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.month-select select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 0;
+  border-radius: 99px;
+  padding: 6px 28px 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  width: auto;
+  min-height: 0;
+}
+.month-select .chevron {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+  color: var(--muted);
+}

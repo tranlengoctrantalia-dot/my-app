@@ -704,6 +704,13 @@ export const L = {
 
     // Thẻ lớn trên cùng
     owes: '{name} còn nợ',
+    // Xem theo tháng của giao dịch (TASK-0020)
+    monthAll: 'Tất cả',
+    monthPick: 'Xem tháng',
+    monthChip: 'T{m}',
+    monthChipYear: 'T{m}/{y}',
+    owesMonth: '{name} còn nợ · tháng {m}',
+    allTotal: 'Tất cả: {amount}',
     // Khi chưa chia tiền với ai
     empty: 'Chưa chia tiền với ai. Lúc ghi khoản chi, chọn Chia đều rồi chọn những người đi cùng.',
     settleAll: 'Đã trả đủ',
@@ -1873,7 +1880,7 @@ export const L = {
     releases: [
       {
         date: '2026-12-11',
-        items: ['Còn tiêu được tính theo tiền thật', 'Tiền thẻ cần chừa từng thẻ', 'Để riêng tiền trả thẻ', 'Để dành tháng: chỉ đạt khi đã chuyển'],
+        items: ['Còn tiêu được tính theo tiền thật', 'Tiền thẻ cần chừa từng thẻ', 'Để riêng tiền trả thẻ', 'Để dành tháng: chỉ đạt khi đã chuyển', 'Chia tiền: xem nợ theo tháng'],
       },
       {
         date: '2026-12-04',
@@ -1909,6 +1916,7 @@ export const L = {
       bot: { title: 'Mới: Robot trợ lý tiền', text: 'Hỏi gì về tiền cũng được.' },
       receiptGroup: { title: 'Mới: 1 lần chuyển = 1 dòng', text: 'Chạm để xem lần chuyển này trả cho những khoản nào.' },
       cancel: { title: 'Mới: Đã huỷ', text: 'Đơn bị huỷ thì bật: giữ lại để xem nhưng không tính tiền.' },
+      owedMonths: { title: 'Mới: Xem theo tháng', text: 'Chạm để chọn tháng, xem khoản nào của tháng đó còn nợ.' },
       keepForCard: { title: 'Mới: Để riêng trả thẻ', text: 'Bạn trả lại tiền quẹt thẻ: giữ riêng để trả thẻ, khác với Đã nhận.' },
       reserveRows: { title: 'Mới: Thẻ cần chừa · Để dành', text: 'Chạm để xem từng thẻ, hoặc đánh dấu đã chuyển để dành.' },
       budgetTxs: { title: 'Mới: Đã chi gì', text: 'Chạm một mục để xem các khoản đã chi.' },
