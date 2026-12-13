@@ -342,6 +342,16 @@ export function Overview({
           <Icon name="right" size={18} />
         </button>
       )}
+      {sp.savingShort && (
+        <button className="tip tip--warn-soft" onClick={() => setEnoughOpen(true)}>
+          <Icon name="flag" size={22} />
+          <span>
+            <b>{tr(L.plan.savingShort, { amount: money(sp.savingShort.amount) })}</b>
+            <small>{flowName(sp.savingShort.cause, data.settings)}</small>
+          </span>
+          <Icon name="right" size={18} />
+        </button>
+      )}
 
       {/* Tiền thẻ cần chừa + Để dành tháng: luôn hiện, không tắt được. */}
       <ReserveRows sp={sp} hasCard={hasCard} onCards={() => go('card')} />

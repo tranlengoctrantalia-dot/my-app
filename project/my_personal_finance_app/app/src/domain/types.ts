@@ -32,6 +32,8 @@ export interface Account {
   checked?: { date: ISODate; bank: number; app: number; from?: ISODate; at: number };
   /** Thẻ tín dụng: số phải trả trên sao kê ngân hàng mà người dùng đã xác nhận, theo kỳ. Chưa có = "Chưa chốt". */
   confirmed?: Record<PeriodKey, number>;
+  /** Thẻ: tiền đã trả ở ngân hàng mà không ghi trong app, theo kỳ. Không trừ ví, không đổi số sao kê; xoá = hoàn tác. */
+  paidOutside?: Record<PeriodKey, number>;
   /** Thẻ: trần quẹt tự đặt cho mỗi kỳ (không phải hạn mức ngân hàng). */
   spendCap?: number;
   /** Thẻ tín dụng: ngày chốt sao kê / ngày hạn trả riêng của thẻ này (bỏ trống = dùng ngày chung trong Cài đặt). */

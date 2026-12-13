@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { cardSettings, INSTALLMENT_TERMS, otherShare, sum, statementPaid, periodRange, installmentActive, installmentPayment, installmentProgress, periodInfo, shiftPeriod, statement } from '../domain/calc';
+import { periodLeft, cardSettings, INSTALLMENT_TERMS, otherShare, sum, statementPaid, periodRange, installmentActive, installmentPayment, installmentProgress, periodInfo, shiftPeriod, statement } from '../domain/calc';
 import { dm, money, periodLabel } from '../domain/format';
 import type { Account, Installment, PeriodKey, Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
@@ -50,7 +50,8 @@ export function CardStatement({
   const st = statement(data, period, accountId);
   // Đã chuyển trả thẻ cho kỳ này → số to là số CÒN phải trả.
   const paid = statementPaid(data, period, accountId);
-  const toPay = Math.max(0, st.total - paid);
+  // Cùng một cách tính với khối thẻ / Tổng quan / Dòng tiền (ưu tiên số sao kê đã xác nhận).
+  const toPay = sum(data.accounts.filter((a) => a.kind === 'credit' && (!accountId || a.id === accountId)).map((a) => periodLeft(data, a.id, period)));
   const settleKey = `${accountId}:${period}`;
   // Chỉ đánh dấu bằng tay (bản cũ) mới có nút bỏ; trả bằng nút "Đã trả thẻ" thì xóa khoản trả ở Sổ chi.
   const settled = !!data.settings.cardSettled?.includes(settleKey);
@@ -124,7 +125,7 @@ export function CardStatement({
         {all && (
           <dl className="ledger ledger--on-accent">
             {credit.map((a) => {
-              const left = Math.max(0, statement(data, period, a.id).total - statementPaid(data, period, a.id));
+              const left = periodLeft(data, a.id, period);
               return (
                 <div key={a.id}>
                   <dt>{a.name}</dt>

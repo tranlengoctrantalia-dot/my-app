@@ -114,7 +114,7 @@ export function RefundSheet({ tx, onClose }: { tx: Transaction; onClose: () => v
                 else save(...refundArrived(tx, opts));
               }}
             >
-              {t(F.save, { amount: money(amount) })}
+              {arrived ? F.saveEdit : t(F.save, { amount: money(amount) })}
             </button>
             {arrived && orig && (
               <button

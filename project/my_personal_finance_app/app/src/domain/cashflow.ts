@@ -93,6 +93,8 @@ export interface Cashflow {
   shortage?: Shortage;
   /** Nếu mọi người trả đúng hẹn: còn thiếu không (undefined = hết thiếu). Chỉ có khi có người hẹn. */
   shortageIfPromised?: Shortage;
+  /** Khoản bắt buộc đủ tiền nhưng chưa đủ cho để dành tháng (không phải nợ phải trả). */
+  savingShort?: Shortage;
   /** Dự kiến còn lại cuối tháng: tiền đang có + lương − các khoản tới cuối tháng − ngân sách ăn tiêu còn lại. */
   endOfMonth: number;
   /** Ngân sách ăn tiêu còn lại dùng trong dự kiến cuối tháng (≥ 0). */
@@ -192,7 +194,10 @@ export function cashflow(data: AppData, today: ISODate): Cashflow {
   const perDay = amount > 0 ? Math.floor(amount / daysLeft / 1000) * 1000 : 0;
 
   const start = cash - setAway;
-  const shortage = firstShortage(start, flows);
+  // Thiếu tiền khoản BẮT BUỘC (thẻ, cố định) tách khỏi thiếu tiền để dành (mục tiêu, không bắt buộc).
+  const shortage = firstShortage(start, flows.filter((f) => f.kind !== 'saving'));
+  const withSaving = firstShortage(start, flows);
+  const savingShort = !shortage && withSaving ? withSaving : undefined;
 
   // Kịch bản: người đã hẹn ngày trả (chưa trễ) trả đúng hẹn.
   const promises = data.settings.promises ?? {};
@@ -231,6 +236,7 @@ export function cashflow(data: AppData, today: ISODate): Cashflow {
     flows,
     promised,
     shortage,
+    savingShort,
     shortageIfPromised,
     endOfMonth,
     flexLeft,

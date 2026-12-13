@@ -74,6 +74,7 @@ export function PayPlanSheet({ onClose, onCards }: { onClose: () => void; onCard
             </p>
             {short && <p className="payplan__alt">{flowName(short.cause, data.settings)}</p>}
             {short && short.worst > short.amount && <p className="payplan__alt neg">{t(P.flowWorst, { amount: money(short.worst) })}</p>}
+            {cf.savingShort && <p className="payplan__alt warn">{t(P.savingShort, { amount: money(cf.savingShort.amount) })}</p>}
             <p className={`payplan__alt ${cf.endOfMonth < 0 ? 'neg' : ''}`}>{t(P.flowEnd, { amount: (cf.endOfMonth < 0 ? '−' : '+') + money(Math.abs(cf.endOfMonth)) })}</p>
           </div>
         </div>

@@ -456,7 +456,7 @@ export const L = {
     // Chữ nhỏ bên phải mỗi mục
     over: 'lố {amount}',
     left: 'còn {amount}',
-    perDay: '≈ {amount}/ngày',
+    perDay: 'Bình quân ngân sách {amount}/ngày',
 
     // Bảng sửa nhanh một mục (chạm vào mục)
     title: 'Ngân sách',
@@ -569,6 +569,7 @@ export const L = {
     flowTitle: 'Dòng tiền',
     flowInfo: 'Đi từng ngày: tiền đang có, trừ nợ thẻ đúng hạn (quá hạn tính hôm nay), cố định, để dành; cộng lương đúng ngày. Tiền người khác còn nợ không tính, kể cả đã hẹn.',
     flowShort: 'Thiếu {amount} ngày {date}',
+    savingShort: 'Chưa đủ để dành {amount}',
     flowOk: 'Đủ tiền cho các khoản sắp tới',
     flowWorst: 'Chưa có tiền vào thì thiếu dồn tới {amount}',
     flowEnd: 'Dự kiến cuối tháng {amount}',
@@ -1858,6 +1859,7 @@ export const L = {
     tagFailed: 'Hoàn không về',
     listTitle: 'Hoàn tiền đang chờ',
     edit: 'Sửa hoàn tiền',
+    saveEdit: 'Lưu thay đổi',
     undoArrived: 'Chưa về (đưa lại Đang chờ)',
   },
 
@@ -1883,12 +1885,14 @@ export const L = {
     todayLine: 'Hôm nay ({n} ngày còn lại)',
     overdue: 'Quá hạn',
     paidOutside: 'Đã trả ngoài app',
-    paidOutsideConfirm: 'Kỳ này đã trả đủ ở ngân hàng (phần còn lại app không ghi)? App sẽ coi như xong.',
+    paidOutsideConfirm: 'Phần còn lại của kỳ này đã trả ở ngân hàng (không ghi trong app)? Ví không đổi, số sao kê giữ nguyên. Hoàn tác được ở Chi tiết.',
     pending: 'Chưa chốt',
     pendingHint: 'Xác nhận sao kê {cards} →',
     short: 'Thiếu {amount}',
     // Bảng chạm vào ô lớn: cách tính
-    sheetTitle: 'Còn tiêu được',
+    sheetTitle: 'Có thể chi hôm nay',
+    budgetPerDay: 'Bình quân ngân sách / ngày',
+    budgetPerDayInfo: 'Chỉ chia ngân sách ăn tiêu còn lại cho số ngày còn lại, chưa trừ tiền thẻ, cố định, để dành. Số thật được chi là dòng trên.',
     cash: 'Tiền đang có',
     cashSettings: 'Tiền đang có (nhập ở Cài đặt)',
     fixed: 'Cố định còn phải chi',
@@ -1900,7 +1904,7 @@ export const L = {
     result: 'Còn tiêu được cả tháng',
     byCash: 'Lấy số nhỏ hơn: tiền rảnh',
     byBudget: 'Lấy số nhỏ hơn: ngân sách',
-    info: 'Chỉ tính tiền đang có thật trong ví và tài khoản. Tiền người khác còn nợ và lương chưa về không tính. Ngân sách còn nhiều mà tiền rảnh ít thì lấy tiền rảnh.',
+    info: 'Có thể chi hôm nay = (số nhỏ hơn giữa Tiền rảnh và Ngân sách ăn tiêu còn) ÷ số ngày còn lại, tròn xuống nghìn. Tiền rảnh = tiền đang có − cố định còn phải chi − nợ thẻ − để dành còn thiếu − đã cất vào mục tiêu. Chỉ tính tiền đang có thật; tiền người khác còn nợ và lương chưa về không tính. Chạm từng dòng để xem chi tiết.',
     openBudget: 'Xem ngân sách',
     openCards: 'Xem thẻ',
     // 2 dòng dưới ô lớn
@@ -1933,15 +1937,19 @@ export const L = {
     periodLine: 'Kỳ hạn {date}',
     dueIn: 'Hạn {date} · còn {n} ngày',
     dueNow: 'Cần trả trước {date}',
-    dueNowOverdue: 'Cần trả ngay',
+    dueNowOverdue: 'Quá hạn · cần trả ngay',
     periodOver: 'Quá hạn · kỳ {date}',
     periodDue: 'Hạn {date}',
     periodRun: 'Đang quẹt · hạn {date}',
     totalDebt: 'Tổng dư nợ',
+    outsideTitle: 'Đã trả ngoài app',
+    undo: 'Hoàn tác',
     credit: 'Dư có',
     instLater: 'Trả góp các kỳ sau',
     instLaterInfo: 'Tiền trả góp của các tháng sau kỳ đang quẹt. Chưa tới kỳ nên không cộng vào Tổng dư nợ; mỗi tháng ngân hàng đưa 1 kỳ vào sao kê.',
-    payAllPeriods: 'Tất cả các kỳ',
+    payClosed: 'Các kỳ đã chốt',
+    payAllDebt: 'Toàn bộ dư nợ (gồm đang quẹt)',
+    dueMonth: 'Cần trả trong tháng',
     payFull: 'Trả đủ',
     payOutsideLine: 'Kỳ này coi như đã trả xong',
     confirmAppLine: 'App tính {amount}',
@@ -1989,7 +1997,14 @@ export const L = {
       {
         // TASK-0021 Đợt 2: đổi ngày khi deploy.
         date: '2026-12-14',
-        items: ['Trả thẻ: toàn bộ / một phần / ngoài app', 'Trần quẹt riêng từng thẻ', 'Hoàn tiền: chờ / đã về / không về', 'Đối chiếu sao kê 3 màu', 'Ngân sách còn bao nhiêu mỗi ngày', 'Trả góp: còn mấy kỳ, hết tháng nào'],
+        items: [
+          'Thẻ: quá hạn, cần trả trong tháng, từng kỳ, tổng dư nợ',
+          'Trả thẻ: chọn kỳ, trả đủ / một phần / ngoài app (hoàn tác được)',
+          'Trả dư được giữ làm dư có',
+          'Bấm "Có thể chi hôm nay" xem cách tính',
+          'Hoàn tiền: chờ / đã về / không về, sửa được',
+          'Trần quẹt tự đặt từng thẻ, trả góp hết tháng nào',
+        ],
       },
       {
         date: '2026-12-13',

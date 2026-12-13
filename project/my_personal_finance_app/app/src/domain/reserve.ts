@@ -6,7 +6,13 @@
  * Không cộng tiền người khác còn nợ, không cộng lương chưa về: chỉ tiền đang có thật.
  */
 import { fold } from '../ai/redact';
-import { budgetReport, installmentProgress, cardSettings, firstCardPeriod, isSettled, live, periodInfo, periodOf, periodOwed, shiftPeriod, statement, statementPaid, sum } from './calc';
+import { budgetReport, cardCredit, installmentProgress, cardSettings, firstCardPeriod, live, periodInfo, periodLeft, periodOf, periodOwed, shiftPeriod, statement, statementPaid, sum } from './calc';
+
+const monthEnd = (d: ISODate) => {
+  const y = Number(d.slice(0, 4));
+  const m = Number(d.slice(5, 7));
+  return `${d.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+};
 import { splitsOf } from './split';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
@@ -47,6 +53,12 @@ export interface CardReserve {
   due?: ISODate;
   /** Các kỳ đã chốt còn nợ (quá hạn + sao kê chờ trả): số cần trả trước hạn gần nhất. */
   dueNow: number;
+  /** Quá hạn: các kỳ đã qua hạn mà chưa trả đủ. */
+  overdueLeft: number;
+  /** Cần trả trong tháng (dương lịch): kỳ đã chốt, chưa quá hạn, hạn trong tháng này. */
+  monthLeft: number;
+  /** Tất cả kỳ đã chốt còn nợ (không gồm kỳ đang quẹt). */
+  closedLeft: number;
   /** Trả dư: ngân hàng giữ làm số dư có, trừ vào sao kê sau. */
   credit: number;
   /** Trả góp các kỳ sau kỳ đang quẹt (chưa tới, không cộng vào còn phải trả). */
@@ -67,16 +79,15 @@ export function cardReserve(data: AppData, card: Account, today: ISODate): CardR
   const open = periodOf(today, cs.cutoffDay);
   const periods: CardPeriod[] = [];
   // Mọi kỳ từ lúc thẻ có giao dịch: kỳ cũ còn nợ thì vẫn chừa, quá hạn bao lâu cũng vậy (TASK-0021).
-  // Trả dư dồn vào kỳ đang quẹt: phần vượt số đang nợ của kỳ đó là số dư có (không để mất).
-  const credit = Math.max(0, statementPaid(data, open, card.id) - periodOwed(data, card.id, open));
+  // Trả dư: số dư có giữ qua các kỳ (calc.carryCredit), ở đây chỉ đọc ra.
+  const credit = cardCredit(data, card.id, open);
   for (let p = firstCardPeriod(data, card.id, open); p <= open; p = shiftPeriod(p, 1)) {
-    if (isSettled(data, card.id, p)) continue;
     const info = periodInfo(p, cs);
     const st = statement(data, p, card.id);
     const confirmed = card.confirmed?.[p];
     const total = periodOwed(data, card.id, p);
     const paid = statementPaid(data, p, card.id);
-    const left = Math.max(0, total - paid);
+    const left = periodLeft(data, card.id, p);
     if (left <= 0) continue;
     const running = info.end >= today;
     const setAside = Math.min(left, setAsideFor(data, card.id, new Set(st.transactions.map((t) => t.id))));
@@ -104,6 +115,9 @@ export function cardReserve(data: AppData, card: Account, today: ISODate): CardR
     unconfirmed: periods.some((x) => x.status === 'unconfirmed'),
     due: periods.map((x) => x.due).sort()[0],
     dueNow: sum(periods.filter((x) => x.status !== 'running').map((x) => x.left)),
+    overdueLeft: sum(periods.filter((x) => x.overdue).map((x) => x.left)),
+    monthLeft: sum(periods.filter((x) => x.status !== 'running' && !x.overdue && x.due <= monthEnd(today)).map((x) => x.left)),
+    closedLeft: sum(periods.filter((x) => x.status !== 'running').map((x) => x.left)),
     credit,
     instLater: sum(
       data.installments
@@ -114,6 +128,19 @@ export function cardReserve(data: AppData, card: Account, today: ISODate): CardR
         }),
     ),
   };
+}
+
+/** "Đã trả ngoài app": ghi số tiền đã trả ở ngân hàng cho kỳ (cộng dồn). Số sao kê giữ nguyên, ví không đổi. */
+export function markPaidOutside(card: Account, period: PeriodKey, amount: number): Account {
+  const was = card.paidOutside?.[period] ?? 0;
+  return { ...card, paidOutside: { ...(card.paidOutside ?? {}), [period]: was + amount } };
+}
+
+/** Hoàn tác "Đã trả ngoài app" của một kỳ. */
+export function undoPaidOutside(card: Account, period: PeriodKey): Account {
+  const rest = { ...(card.paidOutside ?? {}) };
+  delete rest[period];
+  return { ...card, paidOutside: rest };
 }
 
 export const cardReserves = (data: AppData, today: ISODate) => data.accounts.filter((a) => a.kind === 'credit').map((a) => cardReserve(data, a, today));

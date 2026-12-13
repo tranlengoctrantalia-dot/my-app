@@ -2,7 +2,7 @@
  * Các tính năng "thông minh": khoản lạ cần xem lại, gợi ý ngân sách, tổng kết tháng, lịch tiền.
  * Hàm thuần, không dùng React.
  */
-import { cardSettings, monthOf, monthRange, statementPaid, budgetReport, incomeIn, installmentActive, installmentMine, isSpending, parsePeriod, periodInfo, shiftPeriod, spentByCategory, statement, sum, txInPeriod } from './calc';
+import { periodLeft, cardSettings, monthOf, monthRange, budgetReport, incomeIn, installmentActive, installmentMine, isSpending, parsePeriod, periodInfo, shiftPeriod, spentByCategory, sum, txInPeriod } from './calc';
 import { fold } from '../ai/redact';
 import { repaidTwice } from './match';
 import { budgetRoom } from './coach';
@@ -261,7 +261,7 @@ export function moneyEvents(data: AppData, month: PeriodKey, labels: { salary: s
     for (const p of [shiftPeriod(month, -1), month, shiftPeriod(month, 1)]) {
       const due = periodInfo(p, cardSettings(data, a.id)).due;
       if (due.startsWith(month))
-        out.push({ date: due, kind: 'card', title: cards.length > 1 ? `${labels.card} · ${a.name}` : labels.card, amount: Math.max(0, statement(data, p, a.id).total - statementPaid(data, p, a.id)) });
+        out.push({ date: due, kind: 'card', title: cards.length > 1 ? `${labels.card} · ${a.name}` : labels.card, amount: periodLeft(data, a.id, p) });
     }
   }
 

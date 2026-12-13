@@ -5,7 +5,7 @@
  */
 import { owedIncoming } from './domain/advice';
 import { personName } from './domain/split';
-import { cardSettings, monthOf, statementPaid, budgetReport, nextDuePeriod, periodInfo, statement, todayISO } from './domain/calc';
+import { periodLeft, cardSettings, monthOf, budgetReport, nextDuePeriod, periodInfo, todayISO } from './domain/calc';
 import { dm, money } from './domain/format';
 import type { AppData } from './domain/types';
 import { L } from './labels';
@@ -96,7 +96,7 @@ export function pending(data: AppData, now = new Date()) {
     const due = periodInfo(p, cs).due;
     const left = daysBetween(today, due);
     // Trừ phần đã chuyển trả: trả đủ rồi thì thôi nhắc.
-    const total = Math.max(0, statement(data, p, card.id).total - statementPaid(data, p, card.id));
+    const total = periodLeft(data, card.id, p);
     if (total > 0 && left >= 0 && left <= r.cardDays! && done[`card:${card.id}:${p}`] !== today)
       out.push({
         key: `card:${card.id}:${p}`,
@@ -163,7 +163,7 @@ export async function saveBackgroundState(data: AppData) {
     .map((a) => {
       const cs = cardSettings(data, a.id);
       const p = nextDuePeriod(today, cs);
-      return { due: periodInfo(p, cs).due, left: Math.max(0, statement(data, p, a.id).total - statementPaid(data, p, a.id)) };
+      return { due: periodInfo(p, cs).due, left: periodLeft(data, a.id, p) };
     })
     .filter((x) => x.left > 0)
     .sort((a, b) => a.due.localeCompare(b.due))[0];

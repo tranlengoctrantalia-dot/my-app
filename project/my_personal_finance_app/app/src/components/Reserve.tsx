@@ -3,11 +3,11 @@
  * Số tính ở domain/reserve.ts; ở đây chỉ hiển thị + các nút ghi.
  */
 import { useState } from 'react';
-import { cardSettings, incomeIn, monthOf, periodOf, statement, todayISO } from '../domain/calc';
+import { cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, todayISO } from '../domain/calc';
 import { refundsOpen } from '../domain/refund';
 import { RefundSheet } from './Refund';
 import { dm, money, uid } from '../domain/format';
-import { saveGoal, type CardPeriod, type CardReserve } from '../domain/reserve';
+import { markPaidOutside, saveGoal, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
 import type { Cashflow as Spendable } from '../domain/cashflow';
 import { payOldestFirst, personName, splitsOf } from '../domain/split';
 import type { Account, Counterparty, PeriodKey, Transaction } from '../domain/types';
@@ -31,13 +31,34 @@ export function SpendSheet({ sp, onClose, onBudget, onCards, onPlan }: { sp: Spe
       <dd>{(minus ? '− ' : '') + money(amount)}</dd>
     </div>
   );
+  // Từng khoản đã trừ: chạm dòng tổng để mở ra.
+  const group = (label: string, amount: number, items: { label: string; amount: number }[]) =>
+    items.length > 1 ? (
+      <details className="ledger__group">
+        <summary>
+          <dt>{label}</dt>
+          <dd>− {money(amount)}</dd>
+        </summary>
+        {items.map((x, i) => (
+          <div key={i} className="ledger__item">
+            <dt>{x.label}</dt>
+            <dd>− {money(x.amount)}</dd>
+          </div>
+        ))}
+      </details>
+    ) : (
+      row(items.length === 1 ? `${label} · ${items[0].label}` : label, amount, true)
+    );
+  const of = (kind: string) => sp.flows.filter((f) => f.kind === kind && f.out).map((f) => ({ label: f.label, amount: f.amount }));
+  const cardItems = sp.reserves.filter((x) => x.left > 0).map((x) => ({ label: cardName(x.card), amount: x.left }));
+  const budgetPerDay = sp.budgetLeft !== undefined && sp.daysLeft > 0 ? Math.max(0, Math.floor(sp.budgetLeft / sp.daysLeft / 1000) * 1000) : undefined;
   return (
     <Sheet title={R.sheetTitle} onClose={onClose} info={R.info}>
       <dl className="ledger ledger--sheet">
         {row(sp.fromSettings ? R.cashSettings : R.cash, sp.cash)}
-        {sp.fixed > 0 && row(R.fixed, sp.fixed, true)}
-        {sp.cards > 0 && row(R.cards, sp.cards, true)}
-        {sp.saving > 0 && row(R.saving, sp.saving, true)}
+        {sp.fixed > 0 && group(R.fixed, sp.fixed, of('fixed'))}
+        {sp.cards > 0 && group(R.cards, sp.cards, cardItems)}
+        {sp.saving > 0 && group(R.saving, sp.saving, of('saving'))}
         {sp.setAway > 0 && row(R.setAway, sp.setAway, true)}
         <div className="ledger__subtotal">
           <dt>{R.free}</dt>
@@ -58,6 +79,15 @@ export function SpendSheet({ sp, onClose, onBudget, onCards, onPlan }: { sp: Spe
           </dt>
           <dd className="pos">{money(sp.perDay)}</dd>
         </div>
+        {budgetPerDay !== undefined && (
+          <div className="muted">
+            <dt>
+              {R.budgetPerDay}
+              <Info>{R.budgetPerDayInfo}</Info>
+            </dt>
+            <dd>{money(budgetPerDay)}</dd>
+          </div>
+        )}
       </dl>
       <div className="form__actions">
         {(sp.cards > 0 || sp.pending.length > 0) && (
@@ -227,16 +257,17 @@ const statusLabel = { running: R.running, unconfirmed: R.unconfirmed, confirmed:
 export type PayFn = (amount: number, cardId: string, period: PeriodKey) => void;
 
 const daysTo = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+const monthEndOf = (d: string) => `${d.slice(0, 7)}-${String(new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0).getDate()).padStart(2, '0')}`;
 
 export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; onPay: PayFn }) {
-  const { data } = useStore();
+  const { data, dispatch } = useStore();
   const today = todayISO();
   const [confirming, setConfirming] = useState<{ card: Account; p: CardPeriod } | null>(null);
   const [receiving, setReceiving] = useState<{ card: Account; who: Counterparty; owed: number; txs: Transaction[]; keep: boolean } | null>(null);
   const [paying, setPaying] = useState<CardReserve | null>(null);
   const [refunding, setRefunding] = useState<Transaction | null>(null);
   const refunds = refundsOpen(data);
-  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap);
+  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0);
   if (!shown.length) return null;
   return (
     <Card title={R.title} info={R.cardInfo}>
@@ -264,14 +295,30 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                   </small>
                 )}
               </header>
-              {/* Số to = phần đã chốt phải trả (quá hạn + sao kê chờ trả); kỳ đang quẹt tách riêng bên dưới. */}
-              <p className="reserve-card__left">
-                <small>
-                  {r.dueNow > 0 ? (overdue ? R.dueNowOverdue : t(R.dueNow, { date: dm(r.due!) })) : R.running}
-                  {estimate && <span className="tag tag--warn">{R.estimate}</span>}
-                </small>
-                <b>{money(r.dueNow > 0 ? r.dueNow : r.left)}</b>
-              </p>
+              {/* Quá hạn tách riêng (đỏ). Số to = kỳ đã chốt chưa quá hạn: hạn trong tháng → "Cần trả trong tháng". Kỳ đang quẹt ở dòng dưới. */}
+              {(() => {
+                const next = r.periods.find((x) => x.status !== 'running' && !x.overdue);
+                const nextLeft = r.closedLeft - r.overdueLeft;
+                const onlyOverdue = nextLeft <= 0 && r.overdueLeft > 0;
+                const label = onlyOverdue ? R.dueNowOverdue : nextLeft > 0 ? (next!.due <= monthEndOf(today) ? R.dueMonth : t(R.dueNow, { date: dm(next!.due) })) : R.running;
+                return (
+                  <>
+                    {r.overdueLeft > 0 && !onlyOverdue && (
+                      <p className="reserve-card__overdue">
+                        <span>{R.dueNowOverdue}</span>
+                        <b>{money(r.overdueLeft)}</b>
+                      </p>
+                    )}
+                    <p className="reserve-card__left">
+                      <small>
+                        {label}
+                        {estimate && <span className="tag tag--warn">{R.estimate}</span>}
+                      </small>
+                      <b className={onlyOverdue ? 'neg' : ''}>{money(onlyOverdue ? r.overdueLeft : nextLeft > 0 ? nextLeft : r.left)}</b>
+                    </p>
+                  </>
+                );
+              })()}
               <ul className="plain-list period-rows">
                 {r.periods.map((p) => (
                   <li key={p.period}>
@@ -315,6 +362,26 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
               )}
               <details className="fold">
                 <summary>{R.details}</summary>
+                {Object.entries(r.card.paidOutside ?? {}).length > 0 && (
+                  <>
+                    <h3 className="section-title">{R.outsideTitle}</h3>
+                    <ul className="plain-list">
+                      {Object.entries(r.card.paidOutside!)
+                        .sort((a, b) => a[0].localeCompare(b[0]))
+                        .map(([per, amount]) => (
+                          <li key={per} className="owed-row">
+                            <span>
+                              <b>{t(R.periodLine, { date: dm(periodInfo(per, cardSettings(data, r.card.id)).due) })}</b>
+                              <small>{money(amount)}</small>
+                            </span>
+                            <button className="chip" onClick={() => dispatch({ type: 'upsertAccount', account: undoPaidOutside(r.card, per) })}>
+                              {R.undo}
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                  </>
+                )}
                 {r.instLater > 0 && (
                   <dl className="ledger ledger--sheet">
                     <div>
@@ -410,19 +477,23 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
 
 /** Ghi nhận thanh toán thẻ: chọn kỳ (mặc định kỳ quá hạn / cũ nhất), rồi Trả đủ / Một phần / Ngoài app. */
 const ALL = 'all';
+const CLOSED = 'closed';
 function PaySheet({ r, onPay, onClose }: { r: CardReserve; onPay: (amount: number, period: PeriodKey) => void; onClose: () => void }) {
   const { dispatch } = useStore();
   const first = r.periods.find((x) => x.overdue) ?? r.periods.find((x) => x.status !== 'running') ?? r.periods[0];
   const [period, setPeriod] = useState<string>(first?.period ?? '');
   const [mode, setMode] = useState<'full' | 'part' | 'outside'>('full');
   const p = r.periods.find((x) => x.period === period);
-  const full = period === ALL ? r.left : (p?.left ?? 0);
+  const sumOf = (k: string) => (k === ALL ? r.left : k === CLOSED ? r.closedLeft : (r.periods.find((x) => x.period === k)?.left ?? 0));
+  const full = sumOf(period);
   const [amount, setAmount] = useState(full);
   const pick = (k: string) => {
     setPeriod(k);
-    setAmount(k === ALL ? r.left : (r.periods.find((x) => x.period === k)?.left ?? 0));
-    if (mode === 'outside' && (k === ALL || r.periods.find((x) => x.period === k)?.status === 'running')) setMode('full');
+    setAmount(sumOf(k));
+    if (mode === 'outside' && (k === ALL || k === CLOSED || r.periods.find((x) => x.period === k)?.status === 'running')) setMode('full');
   };
+  const closedCount = r.periods.filter((x) => x.status !== 'running').length;
+  const hasRunning = r.periods.some((x) => x.status === 'running');
   const canOutside = !!p && p.status !== 'running';
   return (
     <Sheet title={t(R.payTitle, { card: cardName(r.card) })} onClose={onClose} info={R.payInfo}>
@@ -437,9 +508,16 @@ function PaySheet({ r, onPay, onClose }: { r: CardReserve; onPay: (amount: numbe
               <b>{money(x.left)}</b>
             </button>
           ))}
-          {r.periods.length > 1 && (
+          {/* Trả hết các kỳ đã chốt ≠ trả toàn bộ dư nợ (gồm cả kỳ đang quẹt chưa chốt). */}
+          {closedCount > 1 && (
+            <button type="button" role="radio" aria-checked={period === CLOSED} onClick={() => pick(CLOSED)}>
+              <span>{R.payClosed}</span>
+              <b>{money(r.closedLeft)}</b>
+            </button>
+          )}
+          {hasRunning && r.periods.length > 1 && (
             <button type="button" role="radio" aria-checked={period === ALL} onClick={() => pick(ALL)}>
-              <span>{R.payAllPeriods}</span>
+              <span>{R.payAllDebt}</span>
               <b>{money(r.left)}</b>
             </button>
           )}
@@ -475,9 +553,9 @@ function PaySheet({ r, onPay, onClose }: { r: CardReserve; onPay: (amount: numbe
             if (mode === 'outside' && p) {
               if (!confirm(R.paidOutsideConfirm)) return;
               // Chỉ ghi số sao kê = số đã trả: không tạo giao dịch, ví không đổi.
-              dispatch({ type: 'upsertAccount', account: { ...r.card, confirmed: { ...(r.card.confirmed ?? {}), [p.period]: p.paid } } });
+              dispatch({ type: 'upsertAccount', account: markPaidOutside(r.card, p.period, p.left) });
               onClose();
-            } else onPay(mode === 'part' ? amount : full, period === ALL ? r.periods[0].period : period);
+            } else onPay(mode === 'part' ? amount : full, period === ALL || period === CLOSED ? r.periods[0].period : period);
           }}
         >
           {mode === 'outside' ? R.payOutsideSave : R.payNext}
@@ -497,11 +575,11 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
     dispatch({ type: 'upsertAccount', account: { ...card, confirmed: n === undefined ? rest : { ...rest, [p.period]: n } } });
     onClose();
   };
-  // Phần còn lại đã trả ở ngân hàng (app không ghi) / sao kê thật thấp hơn app tính: ghi số sao kê = số đã trả.
-  // Tiền đã trả ở lại đúng kỳ này (không dồn sang kỳ sau). Bỏ được bằng "Bỏ xác nhận".
+  // Phần còn lại đã trả ở ngân hàng (app không ghi): ghi riêng "trả ngoài app", số sao kê giữ nguyên. Hoàn tác ở Chi tiết.
   const paidOutside = () => {
     if (!confirm(R.paidOutsideConfirm)) return;
-    save(p.paid);
+    dispatch({ type: 'upsertAccount', account: markPaidOutside(card, p.period, p.left) });
+    onClose();
   };
   return (
     <Sheet title={t(R.confirmTitle, { card: cardName(card), date: dm(p.due) })} onClose={onClose}>

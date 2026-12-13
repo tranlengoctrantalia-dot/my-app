@@ -403,7 +403,8 @@ export function budgetReport(data: AppData, period: PeriodKey) {
  */
 export function cardPayments(data: AppData, cardId: string): Map<PeriodKey, number> {
   // Nhớ theo dữ liệu hiện tại; dữ liệu đổi (kể cả sửa tại chỗ) thì tính lại.
-  const sig = [data.transactions, data.transactions.length, data.accounts, data.settings, data.installments] as const;
+  // Tính cả từng tài khoản: sửa số sao kê / trả ngoài app của một thẻ (kể cả sửa tại chỗ) thì tính lại.
+  const sig = [data.transactions, data.transactions.length, data.accounts, data.accounts.length, data.settings, data.installments, ...data.accounts] as const;
   let entry = paymentsCache.get(data);
   if (!entry || entry.sig.some((x, i) => x !== sig[i])) paymentsCache.set(data, (entry = { sig, byCard: new Map() }));
   const byCard = entry.byCard;
@@ -423,9 +424,36 @@ export function firstCardPeriod(data: AppData, cardId: string, fallback: PeriodK
   let first = fallback;
   for (const t of data.transactions) if (t.accountId === cardId && !t.cancelled) first = periodOf(t.date, cut) < first ? periodOf(t.date, cut) : first;
   for (const i of data.installments) if (i.accountId === cardId && i.firstPeriod < first) first = i.firstPeriod;
-  // Tối đa 3 năm về trước.
-  const floor = shiftPeriod(fallback, -36);
-  return first < floor ? floor : first;
+  // Không giới hạn số năm: khoản nợ cũ chưa tất toán vẫn phải hiện (TASK-0021 Đợt 2.1).
+  return first;
+}
+
+/** Kỳ cuối cùng thẻ có khoản phải trả (giao dịch / kỳ trả góp cuối). */
+function lastCardPeriod(data: AppData, cardId: string, from: PeriodKey): PeriodKey {
+  const cut = cardSettings(data, cardId).cutoffDay;
+  let last = from;
+  for (const t of data.transactions) if (t.accountId === cardId && !t.cancelled && periodOf(t.date, cut) > last) last = periodOf(t.date, cut);
+  for (const i of data.installments) {
+    if (i.accountId !== cardId || !i.months) continue;
+    const end = shiftPeriod(i.firstPeriod, i.months - 1);
+    if (end > last) last = end;
+  }
+  return last;
+}
+
+/** Còn phải trả của một kỳ: số phải trả (sao kê đã xác nhận, không thì app tính) − đã trả (gồm trả ngoài app, dư có chuyển sang). Mọi màn dùng chung. */
+export function periodLeft(data: AppData, cardId: string, period: PeriodKey): number {
+  if (markedSettled(data, cardId, period)) return 0;
+  return Math.max(0, periodOwed(data, cardId, period) - (cardPayments(data, cardId).get(period) ?? 0));
+}
+
+/** Trả dư: tiền đã trả cho các kỳ sau kỳ `open` (ngân hàng giữ làm số dư có). */
+export function cardCredit(data: AppData, cardId: string, open: PeriodKey): number {
+  let credit = 0;
+  for (const [p, v] of cardPayments(data, cardId)) if (p > open) credit += v;
+  // Kỳ đang quẹt nhận nhiều hơn số đang nợ (chưa có kỳ sau để chuyển): phần dư cũng là dư có.
+  credit += Math.max(0, (cardPayments(data, cardId).get(open) ?? 0) - periodOwed(data, cardId, open));
+  return credit;
 }
 
 /** Số phải trả của kỳ: số trên sao kê ngân hàng đã xác nhận, chưa xác nhận thì số app tính. */
@@ -441,10 +469,13 @@ function computeCardPayments(data: AppData, cardId: string): Map<PeriodKey, numb
   const out = new Map<PeriodKey, number>();
   // Tiền hoàn về sau ngày chốt mà ngân hàng trừ vào kỳ trước: tính như đã trả cho kỳ đó.
   for (const x of lateRefunds(data).values()) if (x.cardId === cardId) out.set(x.period, (out.get(x.period) ?? 0) + x.amount);
+  // Đã trả ở ngân hàng, không ghi trong app: tính là đã trả cho đúng kỳ đó (không đụng số sao kê, không trừ ví).
+  const outside = data.accounts.find((a) => a.id === cardId)?.paidOutside ?? {};
+  for (const [p, v] of Object.entries(outside)) if (v > 0) out.set(p, (out.get(p) ?? 0) + v);
   const pays = live(data).filter((t) => isTransfer(t) && t.toAccountId === cardId).sort((a, b) => a.date.localeCompare(b.date));
-  if (!pays.length) return out;
   const cs = cardSettings(data, cardId);
   const cut = cs.cutoffDay;
+  if (!pays.length) return carryCredit(data, cardId, out);
   const owed = new Map<PeriodKey, number>();
   const left = (p: PeriodKey) => {
     // Kỳ đánh dấu đã trả xong: không nhận thêm tiền trả nào.
@@ -481,6 +512,30 @@ function computeCardPayments(data: AppData, cardId: string): Map<PeriodKey, numb
     const plus15 = new Date(Date.parse(periodInfo(prev, cs).due) + 15 * 86_400_000).toISOString().slice(0, 10);
     const beforeApp = !tagged && prev < first && t.date <= plus15;
     if (!beforeApp) add(tagged && tagged > open ? tagged : open, amt);
+  }
+  return carryCredit(data, cardId, out);
+}
+
+/**
+ * Giữ số dư có: kỳ nào nhận nhiều hơn số phải trả thì phần dư chuyển sang kỳ sau (kể cả kỳ không có giao dịch),
+ * tới kỳ cuối cùng thẻ có khoản phải trả / có tiền trả. Phần còn dư sau cùng nằm ở kỳ cuối = dư có.
+ */
+function carryCredit(data: AppData, cardId: string, out: Map<PeriodKey, number>): Map<PeriodKey, number> {
+  if (!out.size) return out;
+  const keys = [...out.keys()].sort();
+  const last = lastCardPeriod(data, cardId, keys[keys.length - 1]);
+  let carry = 0;
+  for (let p = keys[0]; p <= last; p = shiftPeriod(p, 1)) {
+    if (markedSettled(data, cardId, p)) continue;
+    const have = (out.get(p) ?? 0) + carry;
+    const owed = Math.max(0, periodOwed(data, cardId, p));
+    if (p === last) {
+      if (have) out.set(p, have);
+      break;
+    }
+    carry = Math.max(0, have - owed);
+    if (have - carry) out.set(p, have - carry);
+    else out.delete(p);
   }
   return out;
 }
@@ -533,7 +588,7 @@ export function cashCheck(data: AppData, period: PeriodKey, today = todayISO(), 
   const available = cashOnHand + incoming - sum(obligations.map((o) => o.amount)) - daily;
   // Đã chuyển trả thẻ cho kỳ này: tiền đó đã ra khỏi ví rồi, không trừ lần nữa.
   const paid = statementPaid(data, period, accountId);
-  const toPay = Math.max(0, st.total - paid);
+  const toPay = sum(data.accounts.filter((c) => c.kind === 'credit' && (!accountId || c.id === accountId)).map((c) => periodLeft(data, c.id, period)));
   // Người khác còn nợ mình (người yêu, bạn bè, công ty): trả lại thì cộng vào.
   // Xem 1 thẻ: chỉ tiền người khác nợ từ các khoản quẹt thẻ đó (trả lại để trả nợ thẻ đó).
   const owedBack = receivables(data, accountId).total;
