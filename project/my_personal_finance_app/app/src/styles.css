@@ -4292,12 +4292,8 @@ body:has(.pick-bar) .bot {
 .ledger__group > summary::-webkit-details-marker {
   display: none;
 }
-.ledger__group > summary dt::after {
-  content: ' ›';
-  color: var(--muted);
-}
-.ledger__group[open] > summary dt::after {
-  content: ' ⌄';
+.sheet .ledger--sheet + .form__actions {
+  margin-top: 18px;
 }
 .ledger__item {
   display: flex;
@@ -4324,4 +4320,17 @@ body:has(.pick-bar) .bot {
 }
 .tip--warn-soft small {
   color: var(--muted);
+}
+/* Nhãn dài + "Ước tính" không chen với số to: nhãn trên, số dưới. */
+.reserve-card__left {
+  display: grid;
+  gap: 2px;
+  justify-content: stretch;
+}
+.reserve-card__left b {
+  text-align: right;
+}
+.reserve-card__left small,
+.tag {
+  white-space: nowrap;
 }
