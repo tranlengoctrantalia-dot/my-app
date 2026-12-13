@@ -15,7 +15,7 @@
  * Quẹt thẻ: tiền tiêu tính vào ngân sách lúc quẹt; tiền mặt chỉ giảm lúc trả thẻ. Ở đây nợ thẻ trừ vào tiền đang có
  * một lần (chừa), trả thẻ là chuyển tiền (không phải chi) → không tính trùng.
  */
-import { budgetReport, incomeIn, live, monthOf, monthRange, periodInfo, sum, accountBalance } from './calc';
+import { budgetReport, live, salaryState, monthOf, monthRange, sum, accountBalance } from './calc';
 import { cardReserves, isSaveCategory, saveGoal, type CardReserve } from './reserve';
 import { splitsOf } from './split';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
@@ -172,10 +172,9 @@ export function cashflow(data: AppData, today: ISODate): Cashflow {
   const cards = sum(reserves.map((x) => x.left));
   const overdue = sum(flows.filter((f) => f.overdue).map((f) => f.amount));
 
-  // Lương tháng này chưa về: số thu đặt ở Ngân sách − đã thu, đúng ngày lương.
-  const salaryDate = periodInfo(month, data.settings).salary;
-  const salaryLeft = salaryDate > today ? Math.max(0, r.income - incomeIn(data, month)) : 0;
-  const salary = salaryLeft > 0 ? { date: salaryDate, amount: salaryLeft } : undefined;
+  // Lương tháng này chưa về (chỉ tính khoản thu thuộc danh mục lương): chưa tới ngày lương, hoặc người dùng xác nhận "chưa nhận".
+  const sal = salaryState(data, today);
+  const salary = sal.left > 0 ? { date: sal.flowDate, amount: sal.left } : undefined;
   if (salary) flows.push({ date: salary.date, kind: 'salary', label: '', amount: salary.amount, out: false });
   flows.sort(byDate);
 

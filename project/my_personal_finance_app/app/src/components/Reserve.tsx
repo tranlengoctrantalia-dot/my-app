@@ -478,7 +478,7 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
 /** Ghi nhận thanh toán thẻ: chọn kỳ (mặc định kỳ quá hạn / cũ nhất), rồi Trả đủ / Một phần / Ngoài app. */
 const ALL = 'all';
 const CLOSED = 'closed';
-function PaySheet({ r, onPay, onClose }: { r: CardReserve; onPay: (amount: number, period: PeriodKey) => void; onClose: () => void }) {
+export function PaySheet({ r, onPay, onClose }: { r: CardReserve; onPay: (amount: number, period: PeriodKey) => void; onClose: () => void }) {
   const { dispatch } = useStore();
   const first = r.periods.find((x) => x.overdue) ?? r.periods.find((x) => x.status !== 'running') ?? r.periods[0];
   const [period, setPeriod] = useState<string>(first?.period ?? '');

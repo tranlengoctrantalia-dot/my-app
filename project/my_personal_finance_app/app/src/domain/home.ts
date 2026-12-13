@@ -3,8 +3,9 @@
  * Chỉ đọc kết quả của `cashflow` / `cardReserves`, không đổi cách tính.
  */
 import { owedIncoming } from './advice';
-import { budgetReport, incomeIn, monthOf, periodInfo, sum } from './calc';
+import { salaryState, sum } from './calc';
 import type { Cashflow, Flow, Shortage } from './cashflow';
+import type { CardReserve } from './reserve';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
 export interface EndOfMonth {
@@ -39,20 +40,21 @@ export function endOfMonthParts(sp: Cashflow): EndOfMonth {
   return { cash: sp.cash, setAway: sp.setAway, income, fixed, cards, cardFlows, saving, other, flex: sp.flexLeft, total };
 }
 
-/** Đã qua ngày lương mà thu trong tháng chưa tới nửa số thu đặt ở Ngân sách → có thể quên ghi lương. Không tự cộng vào dự báo. */
+/**
+ * Đã qua ngày lương mà lương (chỉ danh mục lương) ghi chưa tới nửa số đặt ở Ngân sách, và người dùng chưa xác nhận
+ * → hỏi "Bạn đã nhận lương chưa?". Không tự cộng vào dự báo. `amount` = lương đặt − lương đã ghi.
+ */
 export function salaryMissing(data: AppData, today: ISODate): { date: ISODate; amount: number } | undefined {
-  const month = monthOf(today);
-  const expected = budgetReport(data, month).income;
-  if (expected <= 0) return undefined;
-  const date = periodInfo(month, data.settings).salary;
-  const got = incomeIn(data, month);
-  if (date > today || got >= expected / 2) return undefined;
-  return { date, amount: expected - got };
+  const s = salaryState(data, today);
+  return s.status === 'unconfirmed' ? { date: s.date, amount: s.expected - s.got } : undefined;
 }
 
 export type Todo =
-  /** Thẻ quá hạn; `short` = còn thiếu bao nhiêu tiền thật để trả (gộp cảnh báo thiếu tiền cùng nghĩa vụ). */
-  | { kind: 'overdue'; card: Account; amount: number; period: PeriodKey; due: ISODate; short?: number }
+  /**
+   * Thẻ quá hạn; `short` = còn thiếu bao nhiêu tiền thật để trả (gộp cảnh báo thiếu tiền cùng nghĩa vụ).
+   * `periods` > 1: nhiều kỳ quá hạn, `amount` là tổng, `period` là kỳ cũ nhất → phải cho chọn kỳ khi trả.
+   */
+  | { kind: 'overdue'; card: Account; amount: number; period: PeriodKey; due: ISODate; periods: number; reserve: CardReserve; short?: number }
   | { kind: 'short'; shortage: Shortage }
   | { kind: 'salary'; date: ISODate; amount: number }
   | { kind: 'statement'; cards: Account[] }
@@ -72,12 +74,13 @@ export function todoList(data: AppData, sp: Cashflow, today: ISODate, extra: { r
   let shortUsed = false;
   for (const r of sp.reserves) {
     if (r.overdueLeft <= 0) continue;
-    const first = r.periods.find((p) => p.overdue);
+    const over = r.periods.filter((p) => p.overdue);
+    const first = over[0];
     if (!first) continue;
     const s = sp.shortage;
     const same = !!s && !shortUsed && s.date === today && s.cause.kind === 'card' && s.cause.cardId === r.card.id && !!s.cause.overdue;
     if (same) shortUsed = true;
-    out.push({ kind: 'overdue', card: r.card, amount: r.overdueLeft, period: first.period, due: first.due, short: same ? s!.amount : undefined });
+    out.push({ kind: 'overdue', card: r.card, amount: r.overdueLeft, period: first.period, due: first.due, periods: over.length, reserve: r, short: same ? s!.amount : undefined });
   }
   if (sp.shortage && !shortUsed) out.push({ kind: 'short', shortage: sp.shortage });
   const sal = salaryMissing(data, today);

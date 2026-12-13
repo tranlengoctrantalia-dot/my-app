@@ -117,6 +117,7 @@ function Main() {
   const [loan, setLoan] = useState<Transaction | null>(null);
   const [newLoan, setNewLoan] = useState(false);
   const [payCard, setPayCard] = useState<{ amount: number; cardId: string; period: string } | null>(null);
+  const [incomeFill, setIncomeFill] = useState<{ amount: number; merchant: string; categoryId?: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [settingsSection, setSettingsSection] = useState<Section>();
   // Màn phụ mở từ trang Tôi thì nút quay lại về Tôi; còn lại về Hôm nay.
@@ -203,7 +204,7 @@ function Main() {
             onHelp={() => openSettings('help')}
             onTransfer={() => setForm('transfer')}
             onAdd={() => setForm('new')}
-            onIncome={() => setForm('income')}
+            onIncome={setIncomeFill}
             onPay={(amount, cardId, period) => setPayCard({ amount, cardId, period })}
             remindToday={dailyDue(data)}
           />
@@ -265,6 +266,7 @@ function Main() {
       {instCard && <TxForm initialInstallment={instCard} onClose={() => setInstCard(null)} />}
       {loan && <LoanForm tx={loan} onClose={() => setLoan(null)} />}
       {newLoan && <LoanForm onClose={() => setNewLoan(false)} />}
+      {incomeFill && <TxForm initialKind="income" fill={incomeFill} onClose={() => setIncomeFill(null)} />}
       {payCard && (
         <TxForm
           initialKind="transfer"

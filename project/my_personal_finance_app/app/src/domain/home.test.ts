@@ -121,3 +121,75 @@ describe('Lương đã tới ngày mà chưa ghi', () => {
     expect(endOfMonthParts(cashflow(d, TODAY)).income).toBe(20_000_000);
   });
 });
+
+describe('Review 1c94c6a — lương chỉ tính danh mục lương, không cộng hai lần', () => {
+  const inc = (id: string, amount: number, categoryId: string, date = '2026-12-02') => tx(id, date, amount, { kind: 'income', categoryId, accountId: 'bank' });
+
+  it('thu nhập khác 131.720đ không làm giảm lương dự kiến', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.transactions = [inc('o', 131_720, 'other-in')];
+    expect(salaryMissing(d, TODAY)).toEqual({ date: '2026-12-07', amount: 21_000_000 });
+  });
+  it('thu nhập khác 11 triệu, chưa nhận lương → vẫn hỏi lương', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.transactions = [inc('o', 11_000_000, 'other-in'), inc('b', 2_000_000, 'bonus'), inc('g', 500_000, 'gift-in')];
+    expect(salaryMissing(d, TODAY)).toEqual({ date: '2026-12-07', amount: 21_000_000 });
+  });
+  it('chưa tới ngày lương: thu khác không trừ vào lương chờ về', () => {
+    const d = base(1_000_000, 21_000_000, 25);
+    d.transactions = [inc('o', 131_720, 'other-in')];
+    expect(cashflow(d, TODAY).salary).toEqual({ date: '2026-12-25', amount: 21_000_000 });
+  });
+  it('danh mục tự tạo tên "Lương phụ" vẫn tính là lương', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.categories = [...d.categories, { id: 'x1', name: 'Lương phụ', icon: '', kind: 'income' }];
+    d.transactions = [inc('l', 21_000_000, 'x1', '2026-12-07')];
+    expect(salaryMissing(d, TODAY)).toBeUndefined();
+  });
+  it('xác nhận "Đã nằm trong số dư" → hết hỏi, không cộng lương vào dự báo', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': 'inBalance' } };
+    const sp = cashflow(d, TODAY);
+    expect(salaryMissing(d, TODAY)).toBeUndefined();
+    expect(sp.salary).toBeUndefined();
+    expect(endOfMonthParts(sp).income).toBe(0);
+    expect(todoList(d, sp, TODAY).some((x) => x.kind === 'salary')).toBe(false);
+  });
+  it('xác nhận "Chưa nhận" → cộng lương còn chờ vào ngày mai, hết hỏi', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': 'pending' } };
+    const sp = cashflow(d, TODAY);
+    expect(sp.salary).toEqual({ date: '2026-12-14', amount: 21_000_000 });
+    expect(endOfMonthParts(sp).income).toBe(21_000_000);
+    expect(salaryMissing(d, TODAY)).toBeUndefined();
+  });
+  it('xác nhận "Không có lương" → không hỏi, không cộng', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': 'none' } };
+    expect(salaryMissing(d, TODAY)).toBeUndefined();
+    expect(cashflow(d, TODAY).salary).toBeUndefined();
+  });
+  it('xác nhận tháng trước không áp cho tháng này', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.settings = { ...d.settings, salaryCheck: { '2026-11': 'inBalance' } };
+    expect(salaryMissing(d, TODAY)).toBeDefined();
+  });
+  it('"Chưa nhận" rồi ghi lương → coi như đã nhận, không cộng thêm lần nữa', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': 'pending' } };
+    d.transactions = [inc('l', 21_000_000, 'salary', '2026-12-13')];
+    expect(cashflow(d, TODAY).salary).toBeUndefined();
+  });
+});
+
+describe('Review 1c94c6a — nhiều kỳ quá hạn cùng thẻ', () => {
+  it('kỳ 10 (100k) + kỳ 11 (200k) → 1 dòng, tổng 300k, đánh dấu 2 kỳ để mở bảng chọn kỳ', () => {
+    const d = base(10_000_000);
+    d.budgets = [];
+    d.transactions = [tx('a', '2026-09-20', 100_000), tx('b', '2026-10-20', 200_000)];
+    const od = todoList(d, cashflow(d, TODAY), TODAY).filter((x) => x.kind === 'overdue');
+    expect(od).toHaveLength(1);
+    expect(od[0]).toMatchObject({ amount: 300_000, periods: 2, period: '2026-10' });
+    if (od[0].kind === 'overdue') expect(od[0].reserve.periods.filter((p) => p.overdue).map((p) => p.left)).toEqual([100_000, 200_000]);
+  });
+});

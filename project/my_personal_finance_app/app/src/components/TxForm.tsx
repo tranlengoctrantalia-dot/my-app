@@ -74,7 +74,7 @@ export function TxForm({
   fill,
 }: {
   /** Điền sẵn khi mở từ nút "Ghi đã trả thẻ". */
-  fill?: { amount: number; merchant: string; toAccountId?: string; source?: string };
+  fill?: { amount: number; merchant: string; toAccountId?: string; source?: string; categoryId?: string };
   /** Mở bảng cho vay / đi vay thay cho bảng này. */
   onLoan?: () => void;
   tx?: Transaction;
@@ -109,7 +109,7 @@ export function TxForm({
   const [adding, setAdding] = useState<'category' | 'account' | 'split' | null>(null);
 
   const [amount, setAmount] = useState(tx ? Math.abs(tx.amount) : (fill?.amount ?? 0));
-  const [categoryId, setCategoryId] = useState(tx?.categoryId ?? '');
+  const [categoryId, setCategoryId] = useState(tx?.categoryId ?? fill?.categoryId ?? '');
   // Bỏ trống ghi chú thì app lưu tên danh mục làm tên khoản — mở lại sửa thì không hiện sẵn chữ đó.
   const [merchant, setMerchant] = useState(
     tx && tx.merchant !== data.categories.find((c) => c.id === tx.categoryId)?.name ? tx.merchant : (fill?.merchant ?? ''),
@@ -118,7 +118,13 @@ export function TxForm({
   const [accountId, setAccountId] = useState(
     tx?.accountId ??
       initialInstallment ??
-      (initialKind === 'transfer' ? data.accounts.find((a) => a.kind === 'bank') : data.accounts.find((a) => a.id === lastAccount()))?.id ??
+      (initialKind === 'transfer'
+        ? // Trả thẻ / chuyển: lấy từ tài khoản ngân hàng, không có thì ví (không lấy chính thẻ được trả).
+          (data.accounts.find((a) => a.kind === 'bank') ?? data.accounts.find((a) => a.kind !== 'credit' && a.id !== fill?.toAccountId))
+        : initialKind === 'income'
+          ? // Tiền thu vào ví / tài khoản, không vào thẻ tín dụng.
+            (data.accounts.find((a) => a.id === lastAccount() && a.kind !== 'credit') ?? data.accounts.find((a) => a.kind !== 'credit'))
+          : data.accounts.find((a) => a.id === lastAccount()))?.id ??
       data.accounts[0]?.id ??
       '',
   );

@@ -4442,6 +4442,7 @@ body:has(.pick-bar) .bot {
 }
 .today-hero__two button {
   display: grid;
+  align-content: start;
   gap: 2px;
   min-width: 0;
   padding: 9px 12px;
@@ -4542,21 +4543,55 @@ body:has(.pick-bar) .bot {
 .todo__row--risk .todo__text small {
   color: var(--neg);
 }
-.todo__row:has(.todo__act) {
-  flex-wrap: wrap;
-  row-gap: 8px;
+.todo__text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.todo__row:has(.todo__act) .todo__main {
-  flex-basis: 100%;
-}
-/* Nút hành động nằm dưới chữ, thẳng hàng với chữ (không ép chữ thành cột hẹp) */
+/* Việc làm ngay: chữ nhỏ bên phải (Trả › / Kiểm tra › / Xem ›), không phải nút to riêng dòng. */
 .todo__act {
   flex: none;
-  margin-left: 22px;
-  padding: 6px 14px;
-  font-size: 13px;
-  letter-spacing: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 6px 0 6px 6px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+}
+.todo__row--info .todo__act {
+  color: var(--muted);
+}
+.todo__row {
+  padding: 10px 0;
+}
+.todo--top .todo__row {
+  padding: 11px 0;
+}
+.today-hero__tag {
+  justify-self: start;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.22);
+}
+.eom--if {
+  margin-top: 4px;
+  opacity: 0.85;
+}
+.eom__salary {
+  margin-top: 12px;
+  width: 100%;
+}
+.salary-opts .row-btn[aria-pressed='true'] b {
+  color: var(--accent);
 }
 .pins {
   display: grid;

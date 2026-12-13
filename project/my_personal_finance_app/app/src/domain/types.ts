@@ -206,6 +206,8 @@ export interface Settings {
   reminders?: Reminders;
   /** Ngày người khác hẹn trả lại tiền cho mình (id người → ngày). */
   promises?: Record<string, ISODate>;
+  /** Xác nhận lương sau ngày lương (tháng YYYY-MM → chưa về / đã nằm trong số dư / không có). */
+  salaryCheck?: Record<PeriodKey, 'pending' | 'inBalance' | 'none'>;
 }
 
 /** Khoản lặp lại hàng tháng (tiền nhà, Netflix, lương…): app tự ghi khi tới ngày. */

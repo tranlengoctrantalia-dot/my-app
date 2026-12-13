@@ -1,10 +1,10 @@
 /**
  * Trang "Hôm nay" (TASK-0021 Đợt 3a): số to Có thể chi hôm nay → Tiền hiện có · Dự kiến cuối tháng
- * → Cần xử lý (gộp cảnh báo trùng, tối đa 3) → Ngân sách 4 mục ghim → Gần đây 3 khoản.
+ * → 1 cảnh báo quan trọng nhất → Ngân sách 4 mục ghim → Cần xử lý còn lại (dòng gọn, tối đa 3) → Gần đây 3 khoản.
  * Các ô cũ (Tài sản, Nợ, Mục tiêu, Lịch, Xu hướng) chuyển sang Kế hoạch / Tôi.
  */
 import { useEffect, useRef, useState } from 'react';
-import { budgetReport, monthOf, shiftPeriod, todayISO, txInPeriod } from '../domain/calc';
+import { budgetReport, monthOf, salaryCategoryIds, salaryState, shiftPeriod, todayISO, txInPeriod, type SalaryState } from '../domain/calc';
 import { oddTransactions, type Odd } from '../domain/insights';
 import { RecapSheet } from '../components/Recap';
 import { dm, money, moneyShort, periodLabel } from '../domain/format';
@@ -15,8 +15,9 @@ import { WalletSheet } from '../components/Wallets';
 import { Info, Sheet } from '../components/ui';
 import { PayPlanSheet, flowName } from '../components/PayPlan';
 import { cashflow } from '../domain/cashflow';
-import { endOfMonthParts, salaryMissing, todoList, todoTone, type Todo } from '../domain/home';
-import { SpendSheet } from '../components/Reserve';
+import { endOfMonthParts, todoList, todoTone, type Todo } from '../domain/home';
+import { PaySheet, SpendSheet } from '../components/Reserve';
+import type { CardReserve } from '../domain/reserve';
 import { CatBadge, Icon } from '../components/icons';
 import type { Tab } from '../App';
 import { DriveBanner } from '../sync/DriveCard';
@@ -86,12 +87,14 @@ export function Overview({
   onHelp: () => void;
   onTransfer: () => void;
   onAdd: () => void;
-  onIncome: () => void;
+  onIncome: (fill: { amount: number; merchant: string; categoryId?: string }) => void;
   onPay: (amount: number, cardId: string, period: PeriodKey) => void;
   remindToday: boolean;
 }) {
-  const { data } = useStore();
+  const { data, dispatch } = useStore();
   const { category } = useLookups();
+  const [salaryOpen, setSalaryOpen] = useState(false);
+  const [paying, setPaying] = useState<CardReserve | null>(null);
   const [wallet, setWallet] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
   const [spendOpen, setSpendOpen] = useState(false);
@@ -118,7 +121,28 @@ export function Overview({
   };
   const odd = oddTransactions(data, period).filter((o) => !oddSeenList.includes(o.tx.id));
   const todos = todoList(data, sp, today, { remind: remindToday, recap: showRecap ? lastPeriod : undefined, odd: odd.length });
-  const shownTodos = allTodo ? todos : todos.slice(0, 3);
+  // Cảnh báo quan trọng nhất (đỏ / cam) nằm ngay dưới số to; phần còn lại xuống dưới ngân sách.
+  const top = todos[0] && todoTone(todos[0]) !== 'info' ? todos[0] : undefined;
+  const rest = top ? todos.slice(1) : todos;
+  const shownTodos = allTodo ? rest : rest.slice(0, 3);
+  const sal = salaryState(data, today);
+  const salaryCheck = (v: 'pending' | 'inBalance' | 'none' | undefined) => {
+    const next = { ...(data.settings.salaryCheck ?? {}) };
+    if (v) next[period] = v;
+    else delete next[period];
+    dispatch({ type: 'settings', patch: { salaryCheck: next } });
+  };
+  const tapTodo = (x: Todo) => {
+    if (x.kind === 'overdue' || x.kind === 'statement') go('card');
+    else if (x.kind === 'short' || x.kind === 'saving') setPlanOpen(true);
+    else if (x.kind === 'salary') setSalaryOpen(true);
+    else if (x.kind === 'late') go('split');
+    else if (x.kind === 'remind') onAdd();
+    else if (x.kind === 'recap') openRecap();
+    else if (x.kind === 'odd') setOddOpen(true);
+  };
+  const payTodo = (x: Extract<Todo, { kind: 'overdue' }>) => (x.periods > 1 ? setPaying(x.reserve) : onPay(x.amount, x.card.id, x.period));
+  const todoRow = (x: Todo, key: number) => <TodoRow key={key} x={x} onTap={() => tapTodo(x)} onPay={payTodo} />;
 
   // Ngân sách ăn tiêu: 4 mục ghim (chưa ghim → 4 mục ngân sách lớn nhất).
   const report = budgetReport(data, period);
@@ -157,41 +181,12 @@ export function Overview({
           <button onClick={() => setEomOpen(true)}>
             <small>{T.eom}</small>
             <b>{money(sp.endOfMonth)}</b>
+            {sal.status === 'unconfirmed' && <span className="today-hero__tag">{L.today.salary.tagNoSalary}</span>}
           </button>
         </div>
       </section>
 
-      {todos.length > 0 && (
-        <section className="today-sec">
-          <header className="today-sec__head">
-            <h2>{T.todo}</h2>
-          </header>
-          <ul className="todo">
-            {shownTodos.map((x, i) => (
-              <TodoRow
-                key={i}
-                x={x}
-                onTap={() => {
-                  if (x.kind === 'overdue' || x.kind === 'statement') go('card');
-                  else if (x.kind === 'short' || x.kind === 'saving') setPlanOpen(true);
-                  else if (x.kind === 'salary') onIncome();
-                  else if (x.kind === 'late') go('split');
-                  else if (x.kind === 'remind') onAdd();
-                  else if (x.kind === 'recap') openRecap();
-                  else if (x.kind === 'odd') setOddOpen(true);
-                }}
-                onPay={onPay}
-                onIncome={onIncome}
-              />
-            ))}
-          </ul>
-          {todos.length > 3 && (
-            <button className="link today-sec__more" onClick={() => setAllTodo(!allTodo)}>
-              {allTodo ? T.less : tr(T.more, { n: todos.length - 3 })}
-            </button>
-          )}
-        </section>
-      )}
+      {top && <ul className="todo todo--top">{todoRow(top, -1)}</ul>}
 
       <section className="today-sec">
         <header className="today-sec__head">
@@ -230,6 +225,20 @@ export function Overview({
         )}
       </section>
 
+      {rest.length > 0 && (
+        <section className="today-sec">
+          <header className="today-sec__head">
+            <h2>{T.todo}</h2>
+          </header>
+          <ul className="todo">{shownTodos.map(todoRow)}</ul>
+          {rest.length > 3 && (
+            <button className="link today-sec__more" onClick={() => setAllTodo(!allTodo)}>
+              {allTodo ? T.less : tr(T.more, { n: rest.length - 3 })}
+            </button>
+          )}
+        </section>
+      )}
+
       {recent.length > 0 && (
         <section className="today-sec">
           <header className="today-sec__head">
@@ -258,7 +267,42 @@ export function Overview({
           }}
         />
       )}
-      {eomOpen && <EomSheet eom={eom} onClose={() => setEomOpen(false)} />}
+      {eomOpen && (
+        <EomSheet
+          eom={eom}
+          sal={sal}
+          onSalary={() => {
+            setEomOpen(false);
+            setSalaryOpen(true);
+          }}
+          onClose={() => setEomOpen(false)}
+        />
+      )}
+      {salaryOpen && (
+        <SalarySheet
+          sal={sal}
+          onRecord={() => {
+            setSalaryOpen(false);
+            const salaryCat = [...salaryCategoryIds(data)][0];
+            onIncome({ amount: Math.max(0, sal.expected - sal.got), merchant: tr(L.today.salary.merchant, { m: monthNo(period) }), categoryId: salaryCat });
+          }}
+          onPick={(v) => {
+            salaryCheck(v);
+            setSalaryOpen(false);
+          }}
+          onClose={() => setSalaryOpen(false)}
+        />
+      )}
+      {paying && (
+        <PaySheet
+          r={paying}
+          onPay={(amount, p) => {
+            setPaying(null);
+            onPay(amount, paying.card.id, p);
+          }}
+          onClose={() => setPaying(null)}
+        />
+      )}
       {planOpen && <PayPlanSheet onClose={() => setPlanOpen(false)} onCards={() => go('card')} />}
       {recapOpen && <RecapSheet period={lastPeriod} onClose={() => setRecapOpen(false)} />}
       {oddOpen && (
@@ -296,18 +340,23 @@ export function Overview({
   );
 }
 
-/** Một dòng Cần xử lý: chấm màu theo mức (đỏ rủi ro / cam cảnh báo / xám nhắc), nút hành động nếu có. */
-function TodoRow({ x, onTap, onPay, onIncome }: { x: Todo; onTap: () => void; onPay: (amount: number, cardId: string, period: PeriodKey) => void; onIncome: () => void }) {
+/**
+ * Một dòng Cần xử lý, gọn 1–2 dòng: chấm màu theo mức (đỏ rủi ro / cam cảnh báo / xám nhắc).
+ * Chạm dòng = xem chi tiết; chữ bên phải = việc làm ngay (Trả / Kiểm tra / Xem).
+ */
+function TodoRow({ x, onTap, onPay }: { x: Todo; onTap: () => void; onPay: (x: Extract<Todo, { kind: 'overdue' }>) => void }) {
   const { data } = useStore();
   const D = T.todos;
   let title = '';
   let sub = '';
-  let action: { label: string; run: () => void } | undefined;
+  let act = D.see;
+  let run = onTap;
   switch (x.kind) {
     case 'overdue':
       title = tr(D.overdue, { card: cardName(x.card), amount: money(x.amount) });
-      sub = x.short ? tr(D.overdueShort, { amount: money(x.short) }) : tr(D.overdueDue, { date: dm(x.due) });
-      action = { label: D.pay, run: () => onPay(x.amount, x.card.id, x.period) };
+      sub = x.short ? tr(D.overdueShort, { amount: money(x.short) }) : x.periods > 1 ? tr(D.overdueMany, { n: x.periods }) : tr(D.overdueDue, { date: dm(x.due) });
+      act = D.pay;
+      run = () => onPay(x);
       break;
     case 'short':
       title = tr(D.short, { amount: money(x.shortage.amount), date: dm(x.shortage.date) });
@@ -316,7 +365,7 @@ function TodoRow({ x, onTap, onPay, onIncome }: { x: Todo; onTap: () => void; on
     case 'salary':
       title = tr(D.salary, { m: Number(x.date.slice(5, 7)) });
       sub = tr(D.salarySub, { amount: money(x.amount), date: dm(x.date) });
-      action = { label: D.salaryAdd, run: onIncome };
+      act = D.check;
       break;
     case 'statement':
       title = D.statement;
@@ -348,23 +397,54 @@ function TodoRow({ x, onTap, onPay, onIncome }: { x: Todo; onTap: () => void; on
           <b>{title}</b>
           {sub && <small>{sub}</small>}
         </span>
-        {!action && <Icon name="right" size={18} />}
       </button>
-      {action && (
-        <button className="btn todo__act" onClick={action.run}>
-          {action.label}
-        </button>
-      )}
+      <button className="todo__act" onClick={run}>
+        {act}
+        <Icon name="right" size={16} />
+      </button>
     </li>
   );
 }
 
+/** Hỏi lương khi đã qua ngày lương: chọn 1 trong 4, tránh cộng lương hai lần vào số dư đã cập nhật. */
+function SalarySheet({ sal, onRecord, onPick, onClose }: { sal: SalaryState; onRecord: () => void; onPick: (v: 'pending' | 'inBalance' | 'none' | undefined) => void; onClose: () => void }) {
+  const S = L.today.salary;
+  const left = Math.max(0, sal.expected - sal.got);
+  const opt = (label: string, sub: string, run: () => void, on = false) => (
+    <li>
+      <button className="row-btn" aria-pressed={on} onClick={run}>
+        <span>
+          <b>{label}</b>
+          <small>{sub}</small>
+        </span>
+        <Icon name={on ? 'check' : 'right'} size={18} />
+      </button>
+    </li>
+  );
+  return (
+    <Sheet title={tr(S.title, { m: Number(sal.date.slice(5, 7)) })} info={S.info} onClose={onClose}>
+      <p className="muted">{tr(S.expected, { amount: money(sal.expected), date: dm(sal.date) })}</p>
+      <ul className="plain-list salary-opts">
+        {opt(S.record, tr(S.recordSub, { amount: money(left) }), onRecord)}
+        {opt(S.inBalance, S.inBalanceSub, () => onPick('inBalance'), sal.status === 'inBalance')}
+        {opt(S.pending, tr(S.pendingSub, { amount: money(left) }), () => onPick('pending'), sal.status === 'pending')}
+        {opt(S.none, S.noneSub, () => onPick('none'), sal.status === 'none')}
+      </ul>
+      {(sal.status === 'inBalance' || sal.status === 'pending' || sal.status === 'none') && (
+        <button className="link" onClick={() => onPick(undefined)}>
+          {S.reset}
+        </button>
+      )}
+    </Sheet>
+  );
+}
+
 /** Chạm "Dự kiến cuối tháng": từng phần cộng / trừ, tổng = số trên trang chủ. */
-function EomSheet({ eom, onClose }: { eom: ReturnType<typeof endOfMonthParts>; onClose: () => void }) {
-  const { data } = useStore();
+function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endOfMonthParts>; sal: SalaryState; onSalary: () => void; onClose: () => void }) {
   const S = T.eomSheet;
-  const today = todayISO();
-  const sal = salaryMissing(data, today);
+  const asked = sal.status === 'unconfirmed' || sal.status === 'pending' || sal.status === 'inBalance' || sal.status === 'none';
+  const state =
+    sal.status === 'unconfirmed' ? L.today.salary.unconfirmed : sal.status === 'pending' ? L.today.salary.pending : sal.status === 'inBalance' ? L.today.salary.inBalance : L.today.salary.none;
   const row = (label: string, amount: number, sign: 1 | -1, info?: string) =>
     amount !== 0 && (
       <div className="eom__row">
@@ -397,7 +477,23 @@ function EomSheet({ eom, onClose }: { eom: ReturnType<typeof endOfMonthParts>; o
           <dd className={`num ${eom.total < 0 ? 'neg' : ''}`}>{money(eom.total)}</dd>
         </div>
       </dl>
-      {sal && <p className="eom__note">{tr(S.salaryMissing, { m: Number(sal.date.slice(5, 7)), amount: money(sal.amount) })}</p>}
+      {sal.status === 'unconfirmed' && (
+        <dl className="ledger eom eom--if">
+          <div className="eom__row">
+            <dt>{tr(S.salaryIf, { amount: money(sal.expected - sal.got) })}</dt>
+            <dd className={`num ${eom.total + sal.expected - sal.got < 0 ? 'neg' : ''}`}>{money(eom.total + sal.expected - sal.got)}</dd>
+          </div>
+        </dl>
+      )}
+      {asked && (
+        <button className="row-btn eom__salary" onClick={onSalary}>
+          <span>
+            <b>{tr(S.salaryState, { m: Number(sal.date.slice(5, 7)) })}</b>
+            <small>{state}</small>
+          </span>
+          <span className="link">{sal.status === 'unconfirmed' ? T.todos.check : S.salaryChange}</span>
+        </button>
+      )}
     </Sheet>
   );
 }

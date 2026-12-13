@@ -569,9 +569,10 @@ export function cashCheck(data: AppData, period: PeriodKey, today = todayISO(), 
   const tracked = data.accounts.filter((a) => a.kind !== 'credit' && a.balanceAdjust !== undefined);
   const cashOnHand = tracked.length ? sum(tracked.map((a) => accountBalance(data, a.id, today))) : data.settings.cashOnHand;
   const due = periodInfo(period, cardSettings(data, accountId)).due;
-  const salaryDate = periodInfo(month, data.settings).salary;
   // Lương tháng này về trước hạn trả thẻ mà chưa ghi: cộng phần thu đã đặt ở Ngân sách còn chưa về.
-  const incoming = salaryDate > today && salaryDate <= due ? Math.max(0, report.income - incomeIn(data, month)) : 0;
+  const sal = salaryState(data, today);
+  const salaryDate = sal.flowDate;
+  const incoming = sal.left > 0 && sal.flowDate <= due ? sal.left : 0;
   // Tiền tiêu hằng ngày từ nay tới cuối tháng (ăn uống, đi lại…): tổng ngân sách linh hoạt − tổng đã tiêu
   // (mục lố trừ luôn vào phần còn lại của mục khác, giống "Còn tiêu được" ở màn chính).
   // Chưa đặt ngân sách cho các mục đó thì ước theo mức tiêu tháng trước, chia theo số ngày còn lại.
@@ -617,6 +618,57 @@ export function cashCheck(data: AppData, period: PeriodKey, today = todayISO(), 
 /** Tổng khoản thu trong kỳ. */
 export function incomeIn(data: AppData, period: PeriodKey) {
   return sum(txInPeriod(data, period).filter(isIncome).map((t) => t.amount));
+}
+
+/** Danh mục thu là lương: id `salary` hoặc tên bắt đầu bằng "Lương". Thưởng, thu khác, tiền người khác trả, hoàn tiền không tính. */
+export function salaryCategoryIds(data: AppData): Set<string> {
+  return new Set(data.categories.filter((c) => c.kind === 'income' && (c.id === 'salary' || /^lương/i.test(c.name.trim()))).map((c) => c.id));
+}
+
+/** Lương đã ghi trong tháng (chỉ khoản thu thuộc danh mục lương). */
+export function salaryIn(data: AppData, period: PeriodKey) {
+  const ids = salaryCategoryIds(data);
+  return sum(txInPeriod(data, period).filter((t) => isIncome(t) && ids.has(t.categoryId)).map((t) => t.amount));
+}
+
+/** Người dùng xác nhận lương tháng này sau ngày lương: chưa về / đã nằm trong số dư / tháng này không có. */
+export type SalaryCheck = 'pending' | 'inBalance' | 'none';
+
+export interface SalaryState {
+  /** Ngày lương của tháng. */
+  date: ISODate;
+  /** Lương đặt ở Ngân sách. */
+  expected: number;
+  /** Lương đã ghi (danh mục lương). */
+  got: number;
+  /** Phần còn chờ về; > 0 chỉ khi `upcoming` / `pending`. */
+  left: number;
+  /** Ngày dự báo tiền về (upcoming: ngày lương; pending: ngày mai, tối đa cuối tháng). */
+  flowDate: ISODate;
+  status: 'noBudget' | 'upcoming' | 'received' | 'unconfirmed' | SalaryCheck;
+}
+
+/**
+ * Lương tháng này: chưa tới ngày → chờ về; đã ghi ≥ nửa → đã nhận; quá ngày chưa ghi → hỏi người dùng
+ * (`settings.salaryCheck`). Chỉ `upcoming` / `pending` được cộng vào dự báo, tránh cộng hai lần khi lương đã nằm trong số dư.
+ */
+export function salaryState(data: AppData, today: ISODate): SalaryState {
+  const month = monthOf(today);
+  const expected = budgetReport(data, month).income;
+  const date = periodInfo(month, data.settings).salary;
+  const got = salaryIn(data, month);
+  const rest = Math.max(0, expected - got);
+  const base = { date, expected, got, left: 0, flowDate: date };
+  if (expected <= 0) return { ...base, status: 'noBudget' };
+  if (date > today) return { ...base, left: rest, status: rest > 0 ? 'upcoming' : 'received' };
+  if (got >= expected / 2) return { ...base, status: 'received' };
+  const check = data.settings.salaryCheck?.[month];
+  if (check === 'pending') {
+    const next = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
+    const end = monthRange(month).end;
+    return { ...base, left: rest, flowDate: next > end ? today : next, status: 'pending' };
+  }
+  return { ...base, status: check ?? 'unconfirmed' };
 }
 
 export const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
