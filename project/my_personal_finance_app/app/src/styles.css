@@ -4334,3 +4334,63 @@ body:has(.pick-bar) .bot {
 .tag {
   white-space: nowrap;
 }
+
+/* Trả góp: tên → số trả mỗi tháng → kỳ hạn, tổng còn lại → tiến độ (TASK-0021 Đợt 2.1) */
+.inst-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.inst-row__body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.inst-row__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.inst-row__head b {
+  font-size: 15px;
+  font-weight: 700;
+}
+.inst-row__head .tag {
+  white-space: nowrap;
+}
+.inst-row__amt {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.inst-row__body small {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.inst-row__body small.neg {
+  color: var(--neg);
+}
+.inst-row__body .bars__track {
+  margin-top: 6px;
+}
+
+/* Robot AI nổi: chừa đủ chỗ cuối trang để nội dung cuối cùng cuộn lên trên robot */
+@media (max-width: 899px) {
+  .main {
+    padding-bottom: calc(160px + env(safe-area-inset-bottom));
+  }
+}
+.plain-list > li > .inst-row {
+  padding: 14px 0;
+}

@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { budgetReport, incomeIn, installmentProgress, monthOf, monthRange, shiftPeriod, spentTxs, todayISO, type BudgetRow } from '../domain/calc';
+import { budgetReport, incomeIn, monthOf, monthRange, shiftPeriod, spentTxs, todayISO, type BudgetRow } from '../domain/calc';
 import { BUFFER_GOAL, budgetRoom, bufferGoal, bufferHave, bufferSuggest, fitBudget, nextMonths } from '../domain/coach';
-import { money, periodLabel, uid } from '../domain/format';
+import { money, uid } from '../domain/format';
 import type { Budget as BudgetT, CategoryKind, Installment, PeriodKey, Transaction } from '../domain/types';
 import { TxRow } from './Transactions';
 import { useLookups, useStore } from '../store';
 import { Empty, MoneyInput, PeriodPicker, Sheet, Info } from '../components/ui';
 import { InstallmentForm } from './CardStatement';
+import { InstallmentRow } from '../components/InstallmentRow';
 import { CatBadge, Icon, catColor } from '../components/icons';
 import { planBudget } from '../domain/insights';
 import { L } from '../labels';
@@ -192,31 +193,11 @@ function BudgetBalance({ period }: { period: PeriodKey }) {
   );
 }
 
-/** Dòng trả góp: tới kỳ mấy, còn bao nhiêu; thiếu kỳ hạn thì chạm vào nhập. */
+/** Dòng trả góp: dùng chung bố cục với màn Thẻ. */
 function InstallmentItem({ item, period, onClick }: { item: Installment; period: PeriodKey; onClick: () => void }) {
-  const prog = installmentProgress(item, period);
   return (
     <li>
-      <button className="budget-item" onClick={onClick}>
-        <CatBadge id={item.categoryId} size={36} />
-        <div className="budget-item__body">
-          <div className="split-line">
-            <span>{item.name}</span>
-            <span className={prog || period < item.firstPeriod ? 'muted' : 'neg'}>
-              {period < item.firstPeriod
-                ? t(L.budget.instStarts, { period: periodLabel(item.firstPeriod), amount: money(item.monthly) })
-                : prog
-                  ? prog.left > 0
-                    ? t(L.card.progress, { left: prog.left, months: item.months!, end: `${prog.end.slice(5, 7)}/${prog.end.slice(0, 4)}`, amount: money(prog.amountLeft) })
-                    : L.budget.instDone
-                  : L.budget.instNoTerm}
-            </span>
-          </div>
-          <div className="bars__track">
-            <div style={{ width: `${prog ? (prog.paid / item.months!) * 100 : 0}%`, background: 'var(--accent)' }} />
-          </div>
-        </div>
-      </button>
+      <InstallmentRow item={item} period={period} onClick={onClick} />
     </li>
   );
 }

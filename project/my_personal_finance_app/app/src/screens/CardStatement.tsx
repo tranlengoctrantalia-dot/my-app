@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { periodLeft, cardSettings, INSTALLMENT_TERMS, otherShare, sum, statementPaid, periodRange, installmentActive, installmentPayment, installmentProgress, periodInfo, shiftPeriod, statement } from '../domain/calc';
+import { periodLeft, cardSettings, INSTALLMENT_TERMS, otherShare, sum, statementPaid, periodRange, installmentActive, installmentPayment, periodInfo, shiftPeriod, statement } from '../domain/calc';
 import { dm, money, periodLabel } from '../domain/format';
 import type { Account, Installment, PeriodKey, Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
@@ -14,6 +14,7 @@ import { budgetRoom } from '../domain/coach';
 import { personName, splitsOf } from '../domain/split';
 import { cardReserves } from '../domain/reserve';
 import { CardReserveCard } from '../components/Reserve';
+import { InstallmentRow } from '../components/InstallmentRow';
 import { todayISO } from '../domain/calc';
 
 export function CardStatement({
@@ -247,29 +248,11 @@ export function CardStatement({
           <Empty>{L.card.empty}</Empty>
         ) : (
           <ul className="plain-list">
-            {installments.map((i) => {
-              const prog = installmentProgress(i, period);
-              return (
-                <li key={i.id}>
-                  <button className="row-btn row-btn--icon" onClick={() => setEditing(i)}>
-                    <CatBadge id={i.categoryId} size={36} />
-                    <span>
-                      <b>{i.name}</b>
-                      <small>
-                        {prog
-                          ? prog.left > 0
-                            ? t(L.card.progress, { left: prog.left, months: i.months!, end: `${prog.end.slice(5, 7)}/${prog.end.slice(0, 4)}`, amount: money(prog.amountLeft) })
-                            : t(L.card.paidOff, { period: periodLabel(shiftPeriod(i.firstPeriod, i.months! - 1)) })
-                          : <span className="neg">{L.card.tapToSetTerm}</span>}
-                        {i.ratePerYear ? ` · ${t(L.card.rate, { rate: i.ratePerYear })}` : ''}
-                        {!installmentActive(i, period) && prog && prog.paid === 0 && ` · ${L.card.notStarted}`}
-                      </small>
-                    </span>
-                    <b>{money(i.monthly)}</b>
-                  </button>
-                </li>
-              );
-            })}
+            {installments.map((i) => (
+              <li key={i.id}>
+                <InstallmentRow item={i} period={period} onClick={() => setEditing(i)} />
+              </li>
+            ))}
           </ul>
         )}
       </Card>

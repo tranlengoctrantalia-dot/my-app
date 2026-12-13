@@ -442,9 +442,6 @@ export const L = {
     unallocated: 'chưa chia {amount}',
     overAllocated: 'lố {amount}',
     exact: 'Vừa khít ✓',
-    instNoTerm: 'Thiếu kỳ hạn',
-    instDone: 'Đã trả xong',
-    instStarts: 'Bắt đầu góp {period} · {amount}/kỳ',
     fitBtn: 'Giảm ăn tiêu cho vừa',
     fitConfirm: 'Giảm đều các mục ăn tiêu cho vừa lương:\n\n{lines}\n\nLưu ngân sách mới?',
     editBudget: 'Sửa ngân sách',
@@ -624,11 +621,9 @@ export const L = {
     installments: 'Trả góp',
     add: '+ Thêm',
     empty: 'Chưa có',
-    progress: 'Còn {left}/{months} kỳ · hết {end} · {amount}',
     paidOff: 'Đã trả xong {period}',
     tapToSetTerm: 'Thiếu kỳ hạn · chạm để nhập',
     rate: 'lãi {rate}%/năm',
-    notStarted: 'chưa tới kỳ',
 
     // Nút ẩn / xem danh sách giao dịch
     hide: 'Ẩn',
@@ -712,6 +707,14 @@ export const L = {
   /* ============ CHIA TIỀN ============ */
   /* Chia tiền (tab người yêu / công ty trả lại) */
   // Robot hỏi đáp về tiền
+  // Dòng trả góp (Ngân sách + Thẻ)
+  inst: {
+    monthly: '{amount}/tháng',
+    term: 'Còn {left}/{months} kỳ · Kết thúc {end}',
+    starts: 'Bắt đầu góp {period} · Kết thúc {end}',
+    totalLeft: 'Tổng còn lại {amount}',
+    almostDone: 'Sắp hoàn tất',
+  },
   bot: {
     open: 'Hỏi trợ lý tiền',
     title: 'Trợ lý tiền',
