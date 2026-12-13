@@ -4146,3 +4146,126 @@ body:has(.pick-bar) .bot {
   font-size: 13px;
   margin: 0 0 8px;
 }
+.hero2__est {
+  display: inline-block;
+  white-space: nowrap;
+  vertical-align: middle;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* ---------- TASK-0021 Đợt 2: thẻ gọn, trả thẻ, trần quẹt ---------- */
+.reserve-card__left {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 6px 0 2px;
+}
+.reserve-card__left small {
+  color: var(--muted);
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.reserve-card__left b {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.reserve-card__sub {
+  font-size: 0.82rem;
+  margin: 0 0 6px;
+}
+.reserve-card__cap {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 10px;
+}
+.reserve-card__cap small {
+  font-size: 0.8rem;
+}
+.tile__bar span.over {
+  background: var(--neg);
+}
+.reserve-card > [data-card-pay] {
+  margin: 8px 0 4px;
+}
+.reserve-card .fold {
+  margin-top: 6px;
+}
+.pay-total,
+.confirm-diff {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.pay-total b {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.budget-item__day {
+  display: block;
+  font-size: 0.78rem;
+  margin-top: 2px;
+  text-align: right;
+}
+.period-rows {
+  margin: 2px 0 6px;
+}
+.period-rows .row-btn {
+  padding: 6px 0;
+  font-size: 0.9rem;
+}
+.period-rows .row-btn > span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.period-rows .row-btn b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.period-rows__total {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.pay-periods {
+  display: grid;
+  gap: 6px;
+}
+.pay-periods button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.pay-periods button > span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.pay-periods button[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.pay-total {
+  padding: 4px 0 10px;
+  line-height: 1.3;
+}

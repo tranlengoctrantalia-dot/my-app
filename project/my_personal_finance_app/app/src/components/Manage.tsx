@@ -4,8 +4,9 @@ import { uid } from '../domain/format';
 import type { Account, AccountKind, Category, CategoryKind } from '../domain/types';
 import { useStore } from '../store';
 import { Art, catColor, catIcon, palette, pickableIcons } from './icons';
-import { NumberInput, Sheet } from './ui';
+import { Info, MoneyInput, NumberInput, Sheet } from './ui';
 import { L } from '../labels';
+import { NewTip } from './WhatsNew';
 import { t } from '../i18n';
 
 const T = L.manage;
@@ -25,6 +26,8 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
   // Thẻ tín dụng: ngày chốt / hạn trả riêng (0 = dùng ngày chung).
   const [cutoffDay, setCutoffDay] = useState(account?.cutoffDay ?? data.settings.cutoffDay);
   const [dueDay, setDueDay] = useState(account?.dueDay ?? data.settings.dueDay);
+  // Trần quẹt tự đặt cho từng thẻ (0 = không đặt).
+  const [spendCap, setSpendCap] = useState(account?.spendCap ?? 0);
   const used = account && data.transactions.some((t) => t.accountId === account.id || t.toAccountId === account.id);
   // Nguồn đang có giao dịch: xoá thì chuyển giao dịch sang nguồn khác.
   const others = data.accounts.filter((a) => a.id !== account?.id);
@@ -39,7 +42,7 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
           if (!name.trim()) return;
           const id = account?.id ?? uid();
           // Giữ số dư đã nhập khi đổi tên / loại.
-          const days = kind === 'credit' ? { cutoffDay, dueDay } : { cutoffDay: undefined, dueDay: undefined };
+          const days = kind === 'credit' ? { cutoffDay, dueDay, spendCap: spendCap > 0 ? spendCap : undefined } : { cutoffDay: undefined, dueDay: undefined, spendCap: undefined };
           dispatch({ type: 'upsertAccount', account: { ...account, id, name: name.trim(), kind, ...days } });
           onSaved?.(id);
           onClose();
@@ -70,6 +73,16 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
               <NumberInput min={1} max={31} value={dueDay} onChange={setDueDay} />
             </label>
           </div>
+        )}
+        {kind === 'credit' && (
+          <label className="field" data-spend-cap>
+            <span>
+              {T.spendCap}
+              <Info>{T.spendCapInfo}</Info>
+            </span>
+            <MoneyInput value={spendCap} onChange={setSpendCap} />
+            <NewTip id="spendCap" target="[data-spend-cap]" />
+          </label>
         )}
         <button type="submit" className="btn btn--primary btn--block" disabled={!name.trim()}>
           {T.save}

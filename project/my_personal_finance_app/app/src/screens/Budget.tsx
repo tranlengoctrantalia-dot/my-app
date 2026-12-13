@@ -31,6 +31,9 @@ export function Budget({ period, setPeriod, onEdit }: { period: PeriodKey; setPe
   const [line, setLine] = useState<BudgetRow | null>(null);
   const [inst, setInst] = useState<Installment | null>(null);
   const r = budgetReport(data, period);
+  // Tháng đang chạy: còn bao nhiêu ngày (kể cả hôm nay) để chia bình quân.
+  const now = todayISO();
+  const daysLeft = monthOf(now) === period ? new Date(Number(now.slice(0, 4)), Number(now.slice(5, 7)), 0).getDate() - Number(now.slice(8, 10)) + 1 : 0;
   const prev = data.budgets.find((b) => b.period === shiftPeriod(period, -1));
 
   const rowsOf = (kinds: CategoryKind[]) =>
@@ -96,7 +99,7 @@ export function Budget({ period, setPeriod, onEdit }: { period: PeriodKey; setPe
                     return item ? (
                       <InstallmentItem key={row.categoryId} item={item} period={period} onClick={() => setInst(item)} />
                     ) : (
-                      <BudgetItem key={row.categoryId} row={row} onClick={() => setLine(row)} />
+                      <BudgetItem key={row.categoryId} row={row} daysLeft={daysLeft} onClick={() => setLine(row)} />
                     );
                   })}
                   {later.map((item) => (
@@ -204,7 +207,7 @@ function InstallmentItem({ item, period, onClick }: { item: Installment; period:
                 ? t(L.budget.instStarts, { period: periodLabel(item.firstPeriod), amount: money(item.monthly) })
                 : prog
                   ? prog.left > 0
-                    ? t(L.card.progress, { paid: prog.paid, months: item.months!, amount: money(prog.amountLeft) })
+                    ? t(L.card.progress, { left: prog.left, months: item.months!, end: `${prog.end.slice(5, 7)}/${prog.end.slice(0, 4)}`, amount: money(prog.amountLeft) })
                     : L.budget.instDone
                   : L.budget.instNoTerm}
             </span>
@@ -218,7 +221,7 @@ function InstallmentItem({ item, period, onClick }: { item: Installment; period:
   );
 }
 
-function BudgetItem({ row, onClick }: { row: BudgetRow; onClick: () => void }) {
+function BudgetItem({ row, daysLeft, onClick }: { row: BudgetRow; daysLeft: number; onClick: () => void }) {
   const { category } = useLookups();
   const c = category(row.categoryId);
   return (
@@ -240,6 +243,9 @@ function BudgetItem({ row, onClick }: { row: BudgetRow; onClick: () => void }) {
             }}
           />
         </div>
+        {daysLeft > 0 && c?.kind === 'spend' && row.remaining > 0 && (
+          <small className="muted budget-item__day">{t(L.budget.perDay, { amount: money(Math.floor(row.remaining / daysLeft / 1000) * 1000) })}</small>
+        )}
       </div>
      </button>
     </li>

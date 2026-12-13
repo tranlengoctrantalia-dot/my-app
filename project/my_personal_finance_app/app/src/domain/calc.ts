@@ -176,7 +176,8 @@ export function mergeInstallment(
 export function installmentProgress(i: Installment, period: PeriodKey) {
   if (!i.months) return null;
   const paid = Math.max(0, Math.min(installmentIndex(i, period), i.months));
-  return { paid, left: i.months - paid, amountLeft: (i.months - paid) * i.monthly };
+  // Kỳ trả cuối (YYYY-MM) để hiện "hết MM/YYYY".
+  return { paid, left: i.months - paid, amountLeft: (i.months - paid) * i.monthly, end: shiftPeriod(i.firstPeriod, i.months - 1) };
 }
 
 export function installmentIndex(i: Installment, period: PeriodKey): number {
@@ -226,6 +227,15 @@ export function lateRefunds(data: AppData): Map<string, { cardId: string; period
       const own = periodOf(r.date, cs.cutoffDay);
       const prev = shiftPeriod(own, -1);
       const info = periodInfo(prev, cs);
+      // Người dùng đã chọn kỳ (Đợt 2): theo đúng lựa chọn, không đoán.
+      if (r.refundPeriod) {
+        if (r.refundPeriod === prev) {
+          out.set(r.id, { cardId: card.id, period: prev, amount: -r.amount });
+          movedIn.set(prev, (movedIn.get(prev) ?? 0) - r.amount);
+          movedOut.set(own, (movedOut.get(own) ?? 0) - r.amount);
+        }
+        continue;
+      }
       if (r.date > info.due || data.settings.cardSettled?.includes(`${card.id}:${prev}`)) continue;
       // Hoàn cho món mua cùng kỳ (mua rồi trả hàng sau ngày chốt): hai khoản bù nhau ở kỳ này, không đụng kỳ trước.
       if (tx.some((p) => p.accountId === card.id && isSpending(p) && p.amount === -r.amount && p.date <= r.date && periodOf(p.date, cs.cutoffDay) === own)) continue;

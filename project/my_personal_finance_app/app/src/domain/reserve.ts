@@ -6,7 +6,7 @@
  * Không cộng tiền người khác còn nợ, không cộng lương chưa về: chỉ tiền đang có thật.
  */
 import { fold } from '../ai/redact';
-import { budgetReport, cardSettings, firstCardPeriod, isSettled, live, periodInfo, periodOf, periodOwed, shiftPeriod, statement, statementPaid, sum } from './calc';
+import { budgetReport, installmentProgress, cardSettings, firstCardPeriod, isSettled, live, periodInfo, periodOf, periodOwed, shiftPeriod, statement, statementPaid, sum } from './calc';
 import { splitsOf } from './split';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
@@ -45,6 +45,12 @@ export interface CardReserve {
   unconfirmed: boolean;
   /** Hạn gần nhất còn phải trả. */
   due?: ISODate;
+  /** Các kỳ đã chốt còn nợ (quá hạn + sao kê chờ trả): số cần trả trước hạn gần nhất. */
+  dueNow: number;
+  /** Trả dư: ngân hàng giữ làm số dư có, trừ vào sao kê sau. */
+  credit: number;
+  /** Trả góp các kỳ sau kỳ đang quẹt (chưa tới, không cộng vào còn phải trả). */
+  instLater: number;
 }
 
 /** Tiền người khác trả lại cho khoản của thẻ `cardId` trong kỳ, đã bấm "Để riêng trả thẻ". */
@@ -61,6 +67,8 @@ export function cardReserve(data: AppData, card: Account, today: ISODate): CardR
   const open = periodOf(today, cs.cutoffDay);
   const periods: CardPeriod[] = [];
   // Mọi kỳ từ lúc thẻ có giao dịch: kỳ cũ còn nợ thì vẫn chừa, quá hạn bao lâu cũng vậy (TASK-0021).
+  // Trả dư dồn vào kỳ đang quẹt: phần vượt số đang nợ của kỳ đó là số dư có (không để mất).
+  const credit = Math.max(0, statementPaid(data, open, card.id) - periodOwed(data, card.id, open));
   for (let p = firstCardPeriod(data, card.id, open); p <= open; p = shiftPeriod(p, 1)) {
     if (isSettled(data, card.id, p)) continue;
     const info = periodInfo(p, cs);
@@ -95,6 +103,16 @@ export function cardReserve(data: AppData, card: Account, today: ISODate): CardR
     need: Math.max(0, left - setAside),
     unconfirmed: periods.some((x) => x.status === 'unconfirmed'),
     due: periods.map((x) => x.due).sort()[0],
+    dueNow: sum(periods.filter((x) => x.status !== 'running').map((x) => x.left)),
+    credit,
+    instLater: sum(
+      data.installments
+        .filter((i) => i.accountId === card.id)
+        .map((i) => {
+          const pr = installmentProgress(i, open);
+          return pr ? pr.amountLeft : 0;
+        }),
+    ),
   };
 }
 

@@ -188,7 +188,7 @@ const renamed: Record<string, [string, string]> = {
   'inst-old': ['Trả góp Cellphones cũ', 'Góp ĐT cũ'],
 };
 
-function migrate(d: AppData): AppData {
+export function migrate(d: AppData): AppData {
   const categories = d.categories.map((c) => (renamed[c.id]?.[0] === c.name ? { ...c, name: renamed[c.id][1] } : c));
   // Thêm các danh mục mặc định mới (khoản thu, hóa đơn…) nếu bản cũ chưa có.
   for (const c of starterCategories) if (!categories.some((x) => x.id === c.id)) categories.push(c);

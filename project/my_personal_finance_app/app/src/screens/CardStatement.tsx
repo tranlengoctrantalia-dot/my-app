@@ -27,7 +27,7 @@ export function CardStatement({
   setPeriod: (p: PeriodKey) => void;
   onEdit: (t: Transaction) => void;
   /** Ghi trả thẻ: mở form Chuyển, điền sẵn số tiền + thẻ. */
-  onPay: (amount: number, cardId: string) => void;
+  onPay: (amount: number, cardId: string, period?: string) => void;
   /** Thêm trả góp: mở form ghi chi, bật sẵn công tắc Trả góp với thẻ này. */
   onAddInstallment: (cardId: string) => void;
 }) {
@@ -116,7 +116,7 @@ export function CardStatement({
       </div>
 
       {/* TASK-0019: mỗi thẻ còn phải trả bao nhiêu (mọi kỳ chưa trả xong), xác nhận số sao kê, tiền người khác trả lại. */}
-      <CardReserveCard reserves={cardReserves(data, todayISO()).filter((r) => all || r.card.id === accountId)} />
+      <CardReserveCard reserves={cardReserves(data, todayISO()).filter((r) => all || r.card.id === accountId)} onPay={onPay} />
 
       <Card tone="accent">
         <p className="eyebrow">{t(L.card.due, { date: dm(info.due) })}</p>
@@ -134,13 +134,8 @@ export function CardStatement({
             })}
           </dl>
         )}
-        {all ? null : toPay > 0 ? (
-          <div className="card-pay">
-            <button className="btn btn--on-accent" onClick={() => onPay(toPay, accountId)}>
-              {L.card.payButton}
-            </button>
-          </div>
-        ) : (
+        {/* Đợt 2: trả thẻ chỉ còn một nút chính "Ghi nhận thanh toán" ở khối Tiền thẻ cần chừa. */}
+        {all || toPay > 0 ? null : (
           st.total > 0 && (
             <p className="eyebrow">
               {L.home.cardPaid}
@@ -262,7 +257,7 @@ export function CardStatement({
                       <small>
                         {prog
                           ? prog.left > 0
-                            ? t(L.card.progress, { paid: prog.paid, months: i.months!, amount: money(prog.amountLeft) })
+                            ? t(L.card.progress, { left: prog.left, months: i.months!, end: `${prog.end.slice(5, 7)}/${prog.end.slice(0, 4)}`, amount: money(prog.amountLeft) })
                             : t(L.card.paidOff, { period: periodLabel(shiftPeriod(i.firstPeriod, i.months! - 1)) })
                           : <span className="neg">{L.card.tapToSetTerm}</span>}
                         {i.ratePerYear ? ` · ${t(L.card.rate, { rate: i.ratePerYear })}` : ''}

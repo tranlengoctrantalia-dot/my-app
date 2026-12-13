@@ -59,7 +59,7 @@ export function TxRow({ t, onClick, date, picked, dim }: { t: Transaction; onCli
         <CatBadge id={t.categoryId} />
         <span className="tx__main">
           <span className="tx__title">{t.merchant}</span>
-          {(c?.name !== t.merchant || shared || date || (t.spreadMonths ?? 1) > 1 || t.installmentId || t.cancelled) && (
+          {(c?.name !== t.merchant || shared || date || (t.spreadMonths ?? 1) > 1 || t.installmentId || t.cancelled || t.refund) && (
             <span className="tx__meta">
               {date && dm(t.date)}
               {date && c?.name !== t.merchant && ' · '}
@@ -67,6 +67,7 @@ export function TxRow({ t, onClick, date, picked, dim }: { t: Transaction; onCli
               {shared && <span className="tag">{L.tx.sharedTag}</span>}
               {t.installmentId && <span className="tag">{L.tx.instTag}</span>}
               {t.cancelled && <span className="tag tag--cancelled">{L.tx.cancelledTag}</span>}
+              {t.refund && <span className={`tag${t.refund.status === 'failed' ? ' tag--danger' : ' tag--warn'}`}>{t.refund.status === 'failed' ? L.refund.tagFailed : L.refund.tagPending}</span>}
               {(t.spreadMonths ?? 1) > 1 && <span className="tag">{tr(L.txForm.spreadN, { n: t.spreadMonths! })}</span>}
             </span>
           )}

@@ -32,6 +32,8 @@ export interface Account {
   checked?: { date: ISODate; bank: number; app: number; from?: ISODate; at: number };
   /** Thẻ tín dụng: số phải trả trên sao kê ngân hàng mà người dùng đã xác nhận, theo kỳ. Chưa có = "Chưa chốt". */
   confirmed?: Record<PeriodKey, number>;
+  /** Thẻ: trần quẹt tự đặt cho mỗi kỳ (không phải hạn mức ngân hàng). */
+  spendCap?: number;
   /** Thẻ tín dụng: ngày chốt sao kê / ngày hạn trả riêng của thẻ này (bỏ trống = dùng ngày chung trong Cài đặt). */
   cutoffDay?: number;
   dueDay?: number;
@@ -132,6 +134,12 @@ export interface Transaction {
   toAccountId?: string;
   /** Nguồn nhập tự động, vd. 'gmail:<message id>' — để không nhập trùng. */
   source?: string;
+  /** Hoàn tiền đang theo dõi cho khoản chi này (TASK-0021 Đợt 2). Đã về thì thành một khoản hoàn (`refundOf`) và bỏ trường này. */
+  refund?: { amount: number; status: 'pending' | 'failed'; date: ISODate };
+  /** Khoản hoàn tiền của khoản chi `refundOf`. */
+  refundOf?: string;
+  /** Hoàn về thẻ: ngân hàng trừ vào kỳ nào (chọn tay). Bỏ trống = app tự đoán như cũ. */
+  refundPeriod?: PeriodKey;
 }
 
 export interface Installment {

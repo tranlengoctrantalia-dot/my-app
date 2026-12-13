@@ -303,8 +303,12 @@ export function Overview({
       <button className="hero2" onClick={() => setSpendOpen(true)}>
         <span className="hero2__text">
           <small>{greeting()}</small>
-          <span className="hero2__label">{L.reserve.today}</span>
-          <b className="hero2__amount">{pending ? L.reserve.pending : money(hero)}</b>
+          <span className="hero2__label">
+            {L.reserve.today}
+            {/* Sao kê chưa xác nhận: vẫn hiện số, dùng nợ thẻ app tạm tính (TASK-0021). */}
+            {pending && <span className="hero2__est">{L.reserve.estimate}</span>}
+          </span>
+          <b className="hero2__amount">{money(hero)}</b>
           <span className="hero2__stats">
             <span>
               {H.spent} <b>{money(spent)}</b>
@@ -313,19 +317,16 @@ export function Overview({
               {H.earned} <b>{money(earned)}</b>
             </span>
           </span>
-          {pending && <span className="hero2__hint">{tr(L.reserve.pendingHint, { cards: sp.pending.map((a) => a.name.replace(/^thẻ\s+/i, '')).join(', ') })}</span>}
-          {!pending && (
-            <span className="hero2__hint">
-              {tr(L.reserve.daysLeft, { n: sp.daysLeft })} ·{' '}
-              {sp.budgetLeft === undefined
-                ? L.reserve.noBudget
-                : sp.budgetLeft < 0
-                  ? tr(L.reserve.overBudget, { amount: money(-sp.budgetLeft) })
-                  : sp.amount <= 0
-                    ? L.reserve.noRoom
-                    : L.reserve.inBudget}
-            </span>
-          )}
+          <span className="hero2__hint">
+            {tr(L.reserve.daysLeft, { n: sp.daysLeft })} ·{' '}
+            {sp.budgetLeft === undefined
+              ? L.reserve.noBudget
+              : sp.budgetLeft < 0
+                ? tr(L.reserve.overBudget, { amount: money(-sp.budgetLeft) })
+                : sp.amount <= 0
+                  ? L.reserve.noRoom
+                  : L.reserve.inBudget}
+          </span>
         </span>
         {limit > 0 && <Ring pct={spent / limit} />}
       </button>

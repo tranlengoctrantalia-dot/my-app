@@ -10,6 +10,7 @@ import { Art, Icon, catColor, catIcon } from './icons';
 import { AccountForm, CategoryForm } from './Manage';
 import { SplitPresetForm } from '../screens/Settings';
 import { Tour, tourSeen, type TourStep } from './Tour';
+import { RefundSheet } from './Refund';
 import { NewTip } from './WhatsNew';
 import { L } from '../labels';
 import { fold } from '../ai/redact';
@@ -142,6 +143,7 @@ export function TxForm({
     setWhoTouched(true);
   };
   const [cancelled, setCancelled] = useState(!!tx?.cancelled);
+  const [refunding, setRefunding] = useState(false);
   const [customAmounts, setCustomAmounts] = useState<Record<string, number>>(initSplit?.amounts ?? {});
   const [newPerson, setNewPerson] = useState<string | null>(null);
   const setMode = (m: string) => {
@@ -689,6 +691,11 @@ export function TxForm({
             <input type="checkbox" checked={cancelled} onChange={(e) => setCancelled(e.target.checked)} />
           </label>
         )}
+        {tx && !draft && !tx.kind && (tx.amount > 0 || tx.refundOf) && !tx.cancelled && (
+          <button type="button" className="btn btn--block" data-refund onClick={() => setRefunding(true)}>
+            {tx.refundOf ? L.refund.edit : tx.refund ? (tx.refund.status === 'pending' ? L.refund.tagPending : L.refund.tagFailed) : L.refund.button}
+          </button>
+        )}
         {tx && !draft && (
           <button
             type="button"
@@ -710,6 +717,16 @@ export function TxForm({
       {tx && !draft && !transfer && !tx.kind && (!(canInst && !instBlock) || tourSeen('new-convert')) && (
         <NewTip id="cancel" target=".sheet [data-tour='cancel']" />
       )}
+      {refunding && tx && (
+        <RefundSheet
+          tx={tx}
+          onClose={() => {
+            setRefunding(false);
+            onClose();
+          }}
+        />
+      )}
+      {tx && !draft && !tx.kind && tx.amount > 0 && <NewTip id="refund" target=".sheet [data-refund]" />}
       {adding === 'category' && <CategoryForm defaultKind={income ? 'income' : 'spend'} onClose={() => setAdding(null)} onSaved={setCategoryId} />}
       {adding === 'account' && <AccountForm onClose={() => setAdding(null)} onSaved={setAccountId} />}
       {adding === 'split' && <SplitPresetForm onClose={() => setAdding(null)} onSaved={setMode} />}

@@ -8,6 +8,7 @@ import { GmailError, bankQuery, fetchBankEmails } from '../sync/gmail';
 import { CLIENT_ID } from '../sync/googleDrive';
 import { useStore } from '../store';
 import { Sheet, Info } from './ui';
+import { withAmount } from '../domain/split';
 import { Icon } from './icons';
 import { L } from '../labels';
 import { Rich, t } from '../i18n';
@@ -35,6 +36,8 @@ export function ReconcileSheet({
   const [error, setError] = useState('');
   const [lines, setLines] = useState<Line[] | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
+  // 🟡 Cần kiểm tra: người dùng bấm Đúng / Không phải (đổi ý được).
+  const [verdict, setVerdict] = useState<Record<string, 'ok' | 'no'>>({});
 
   /** Đọc file (PDF / ảnh) hoặc email ngân hàng → các dòng sao kê → so với app. */
   async function analyze(source: { files?: File[]; gmail?: boolean }) {
@@ -101,7 +104,12 @@ export function ReconcileSheet({
 
   const res = lines ? reconcile(data, accountId, lines, info) : null;
   const lineKey = (l: StatementLine) => `${l.date}|${l.amount}|${l.merchant}`;
-  const missing = (res?.missing ?? []) as Line[];
+  const review = res?.review ?? [];
+  const rejected = review.filter((r) => verdict[r.tx.id] === 'no');
+  // "Không phải": dòng sao kê thành thiếu, khoản trong app thành thừa.
+  const missing = [...(res?.missing ?? []), ...rejected.map((r) => r.line)] as Line[];
+  const extra = [...(res?.extra ?? []), ...rejected.map((r) => ({ tx: r.tx, dup: false }))];
+  const okCount = (res?.matched.length ?? 0) + review.filter((r) => verdict[r.tx.id] === 'ok').length;
   const todo = missing.filter((l) => !done.has(lineKey(l)));
 
   function add(l: Line) {
@@ -122,9 +130,8 @@ export function ReconcileSheet({
   }
 
   function fixAmount(tx: Transaction, amount: number) {
-    // Không chia tiền thì phần mình = cả khoản; có chia thì giữ nguyên tỉ lệ phần mình.
-    const myShare = tx.myShare === tx.amount ? amount : Math.round((tx.myShare / tx.amount) * amount);
-    dispatch({ type: 'upsertTx', tx: { ...tx, amount, myShare } });
+    // Đổi số tiền: phần mình và phần từng người chia lại theo tỉ lệ cũ (TASK-0021 lỗi 05b).
+    dispatch({ type: 'upsertTx', tx: withAmount(tx, amount) });
     setDone((s) => new Set(s).add(tx.id));
   }
 
@@ -156,14 +163,43 @@ export function ReconcileSheet({
         {res && lines && lines.length > 0 && (
           <>
             <p>
-              <Rich text={R.summary} vars={{ n: lines.length, ok: res.matched.length }} />
+              <Rich text={R.summary} vars={{ n: lines.length, ok: okCount }} />
             </p>
-            {!missing.length && !res.extra.length && !res.mismatched.length && <p className="pos">{R.allGood}</p>}
+            {!missing.length && !extra.length && !res.mismatched.length && review.every((r) => verdict[r.tx.id] === 'ok') && <p className="pos">{R.allGood}</p>}
+
+            {review.length > 0 && (
+              <section className="rec-group">
+                <header>
+                  <b>
+                    🟡 {t(R.reviewTitle, { n: review.length })}
+                    <Info>{R.reviewHint}</Info>
+                  </b>
+                </header>
+                <ul className="plain-list">
+                  {review.map(({ line, tx }) => (
+                    <li key={tx.id} className="rec-row rec-row--review">
+                      <span>
+                        <b>{money(line.amount)}</b>
+                        <small>{t(R.reviewLine, { app: tx.merchant, bank: line.merchant, date: dm(line.date) })}</small>
+                      </span>
+                      <span className="rec-verdict">
+                        <button className="chip" aria-pressed={verdict[tx.id] === 'ok'} onClick={() => setVerdict({ ...verdict, [tx.id]: 'ok' })}>
+                          {R.reviewOk}
+                        </button>
+                        <button className="chip" aria-pressed={verdict[tx.id] === 'no'} onClick={() => setVerdict({ ...verdict, [tx.id]: 'no' })}>
+                          {R.reviewNo}
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
             {missing.length > 0 && (
               <section className="rec-group">
                 <header>
-                  <b>{t(R.missingTitle, { n: missing.length })}<Info>{R.missingHint}</Info></b>
+                  <b>🔴 {t(R.missingTitle, { n: missing.length })}<Info>{R.missingHint}</Info></b>
                   {todo.length > 1 && (
                     <button className="link" onClick={() => todo.forEach(add)}>
                       {t(R.addAll, { n: todo.length })}
@@ -194,7 +230,7 @@ export function ReconcileSheet({
             {res.mismatched.length > 0 && (
               <section className="rec-group">
                 <header>
-                  <b>{t(R.mismatchTitle, { n: res.mismatched.length })}</b>
+                  <b>🟡 {t(R.mismatchTitle, { n: res.mismatched.length })}</b>
                 </header>
                 <ul className="plain-list">
                   {res.mismatched.map(({ line, tx }) => (
@@ -218,16 +254,16 @@ export function ReconcileSheet({
               </section>
             )}
 
-            {res.extra.length > 0 && (
+            {extra.length > 0 && (
               <section className="rec-group">
                 <header>
                   <b>
-                    {t(R.extraTitle, { n: res.extra.length })}
+                    🔴 {t(R.extraTitle, { n: extra.length })}
                     <Info>{R.extraHint}</Info>
                   </b>
                 </header>
                 <ul className="plain-list">
-                  {res.extra.map(({ tx, dup }) => (
+                  {extra.map(({ tx, dup }) => (
                     <li key={tx.id}>
                       <button className="row-btn" onClick={() => onEdit(tx)}>
                         <span>

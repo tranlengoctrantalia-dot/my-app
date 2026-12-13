@@ -27,7 +27,7 @@ export type Odd =
   /** To bất thường so với cùng danh mục 3 tháng trước. */
   | { kind: 'big'; tx: Transaction; times: number }
   /** Ghi nhầm thành Chi, làm tổng chi bị lố: trả thẻ (phải là Chuyển), trả góp (app đã tự cộng), cho mượn (phải là Cho vay). */
-  | { kind: 'cardPay' | 'installment' | 'loan'; tx: Transaction }
+  | { kind: 'cardPay' | 'installment' | 'loan' | 'refundFailed'; tx: Transaction }
   /** Khoản thu (thường do nhập sao kê) thật ra là tiền người khác trả lại, đã ghi bằng nút "Đã trả": ví bị cộng 2 lần. */
   | { kind: 'repaid'; tx: Transaction; person: string };
 
@@ -52,6 +52,8 @@ export function oddTransactions(data: AppData, period: PeriodKey): Odd[] {
   const cur = txInPeriod(data, period).filter((t) => isSpending(t) && t.amount > 0 && !t.source?.startsWith('recurring:'));
   const out: Odd[] = [];
   const seen = new Set<string>();
+  // Hoàn tiền không về (mọi tháng): nhắc tới khi xử lý.
+  for (const t of data.transactions) if (t.refund?.status === 'failed' && !t.cancelled) out.push({ kind: 'refundFailed', tx: t });
 
   // Ghi nhầm thành Chi (hay gặp nhất khi thấy tiêu lố).
   const catName = (id: string) => data.categories.find((c) => c.id === id)?.name ?? '';

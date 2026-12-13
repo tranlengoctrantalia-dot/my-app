@@ -208,7 +208,7 @@ function Main() {
             period={cardPeriod}
             setPeriod={setCardPeriod}
             onEdit={edit}
-            onPay={(amount, cardId) => setPayCard({ amount, cardId, period: cardPeriod })}
+            onPay={(amount, cardId, period) => setPayCard({ amount, cardId, period: period ?? cardPeriod })}
             onAddInstallment={setInstCard}
           />
         )}

@@ -1,6 +1,8 @@
 /**
  * Đối chiếu sao kê thẻ: so các dòng đọc được từ sao kê ngân hàng với các khoản đã ghi trên thẻ đó.
- * Ra 4 nhóm: khớp, thiếu (sao kê có, app chưa ghi), thừa (app có, sao kê không có — ghi trùng / nhầm thẻ), lệch số tiền.
+ * 3 mức (TASK-0021): 🟢 khớp chắc (đúng số tiền + ngày gần + tên nơi chi giống),
+ * 🟡 cần kiểm tra (đúng số tiền + ngày gần nhưng tên khác; hoặc cùng nơi chi mà lệch số tiền),
+ * 🔴 không khớp (sao kê có mà app thiếu / app có mà sao kê không có).
  */
 import { fold } from '../ai/redact';
 import { isSpending } from './calc';
@@ -14,7 +16,10 @@ export interface StatementLine {
 }
 
 export interface Reconciled {
+  /** 🟢 Khớp chắc. */
   matched: { line: StatementLine; tx: Transaction }[];
+  /** 🟡 Đúng số tiền, ngày gần, nhưng tên nơi chi khác: người dùng xác nhận mới tính là khớp. */
+  review: { line: StatementLine; tx: Transaction }[];
   missing: StatementLine[];
   extra: { tx: Transaction; dup: boolean }[];
   mismatched: { line: StatementLine; tx: Transaction }[];
@@ -38,7 +43,7 @@ function sameMerchant(a: string, b: string) {
  * nhưng vẫn được ghép khớp nếu ngân hàng ghi lệch ngày.
  */
 export function reconcile(data: AppData, accountId: string, lines: StatementLine[], range?: { start: ISODate; end: ISODate }): Reconciled {
-  if (!lines.length) return { matched: [], missing: [], extra: [], mismatched: [] };
+  if (!lines.length) return { matched: [], review: [], missing: [], extra: [], mismatched: [] };
   const dates = lines.map((l) => l.date).sort();
   const from = shift(dates[0], -DAY_SLACK);
   const to = shift(dates[dates.length - 1], DAY_SLACK);
@@ -47,24 +52,35 @@ export function reconcile(data: AppData, accountId: string, lines: StatementLine
   const used = new Set<string>();
   const matched: Reconciled['matched'] = [];
   const left: StatementLine[] = [];
-  // Lượt 1: đúng số tiền, ngày gần nhất.
-  for (const line of [...lines].sort((a, b) => a.date.localeCompare(b.date))) {
-    const best = txs
-      .filter((t) => !used.has(t.id) && t.amount === line.amount && days(t.date, line.date) <= DAY_SLACK)
-      .sort((a, b) => days(a.date, line.date) - days(b.date, line.date))[0];
+  const near = (t: Transaction, line: StatementLine) => !used.has(t.id) && t.amount === line.amount && days(t.date, line.date) <= DAY_SLACK;
+  const closest = (list: Transaction[], line: StatementLine) => list.sort((a, b) => days(a.date, line.date) - days(b.date, line.date))[0];
+  const sorted = [...lines].sort((a, b) => a.date.localeCompare(b.date));
+  // Lượt 1 (🟢): đúng số tiền, ngày gần, tên nơi chi giống.
+  const rest: StatementLine[] = [];
+  for (const line of sorted) {
+    const best = closest(txs.filter((t) => near(t, line) && sameMerchant(t.merchant, line.merchant)), line);
     if (best) {
       used.add(best.id);
       matched.push({ line, tx: best });
+    } else rest.push(line);
+  }
+  // Lượt 2 (🟡): đúng số tiền, ngày gần, tên khác (vd. app ghi "Coffee", sao kê "Hotel"): không tự tính là khớp.
+  const review: Reconciled['review'] = [];
+  for (const line of rest) {
+    const best = closest(txs.filter((t) => near(t, line)), line);
+    if (best) {
+      used.add(best.id);
+      review.push({ line, tx: best });
     } else left.push(line);
   }
-  // Lượt 2: cùng nơi chi, ngày gần → ghi lệch số tiền.
+  // Lượt 3 (🟡): cùng nơi chi, ngày gần → ghi lệch số tiền.
   const mismatched: Reconciled['mismatched'] = [];
   const missing: StatementLine[] = [];
   for (const line of left) {
-    const near = txs.find((t) => !used.has(t.id) && days(t.date, line.date) <= DAY_SLACK && sameMerchant(t.merchant, line.merchant));
-    if (near) {
-      used.add(near.id);
-      mismatched.push({ line, tx: near });
+    const sameShop = txs.find((t) => !used.has(t.id) && days(t.date, line.date) <= DAY_SLACK && sameMerchant(t.merchant, line.merchant));
+    if (sameShop) {
+      used.add(sameShop.id);
+      mismatched.push({ line, tx: sameShop });
     } else missing.push(line);
   }
   // Khoản đã huỷ mà sao kê có dòng hoàn đúng số tiền: cặp trừ + hoàn coi là khớp.
@@ -76,5 +92,5 @@ export function reconcile(data: AppData, accountId: string, lines: StatementLine
   const extra = txs
     .filter((t) => !used.has(t.id) && !t.cancelled && (!range || (t.date >= range.start && t.date <= range.end)))
     .map((tx) => ({ tx, dup: matched.some((m) => m.tx.amount === tx.amount && days(m.tx.date, tx.date) <= DAY_SLACK) }));
-  return { matched, missing, extra, mismatched };
+  return { matched, review, missing, extra, mismatched };
 }

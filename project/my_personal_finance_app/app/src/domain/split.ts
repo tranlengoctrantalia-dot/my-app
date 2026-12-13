@@ -280,3 +280,21 @@ export function undoReceipt(txs: Transaction[], who: string, ts: number): Transa
   }
   return out;
 }
+
+/**
+ * Đổi số tiền một khoản (vd. sửa theo sao kê): phần mình và phần từng người chia lại theo tỉ lệ cũ,
+ * tiền lẻ dồn vào phần mình để tổng luôn khớp. Đã trả giữ nguyên (trả dư thì phần dư vẫn tính là trả dư).
+ * TASK-0021 lỗi 05b: trước đây chỉ đổi tổng + phần mình, phần người khác giữ số cũ → tổng lệch.
+ */
+export function withAmount(tx: Transaction, amount: number): Transaction {
+  if (!tx.amount) return { ...tx, amount, myShare: amount };
+  const k = amount / tx.amount;
+  const parts = splitsOf(tx);
+  if (!parts.length) return { ...tx, amount, myShare: tx.myShare === tx.amount ? amount : Math.round(tx.myShare * k) };
+  const splits = parts.map((x) => {
+    const next = Math.round(x.amount * k);
+    return { ...x, amount: next, paid: Math.min(x.paid, next) };
+  });
+  const others = splits.reduce((a, x) => a + x.amount, 0);
+  return { ...tx, amount, myShare: amount - others, splits, counterparty: undefined, reimbursed: 0 };
+}
