@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { ChatBot } from './components/ChatBot';
-import { NewTip } from './components/WhatsNew';
+import { ChatSheet, aiReady } from './components/ChatBot';
 import { isLoan, nextDuePeriod, monthOf, todayISO } from './domain/calc';
 import type { Transaction } from './domain/types';
 import { downloadBackup, useStore } from './store';
@@ -8,10 +7,9 @@ import { TxForm } from './components/TxForm';
 import { Overview } from './screens/Overview';
 import { Transactions } from './screens/Transactions';
 import { CardStatement } from './screens/CardStatement';
-import { Budget } from './screens/Budget';
 import { Split } from './screens/Split';
-import { Goals } from './screens/Goals';
-import { Calendar } from './screens/Calendar';
+import { Plan } from './screens/Plan';
+import { Me } from './screens/Me';
 import { LoanForm } from './components/LoanForm';
 import { dailyDue, runReminders, saveBackgroundState } from './remind';
 import { toggleHidden, useHidden } from './privacy';
@@ -20,7 +18,7 @@ import { Icon, type IconName } from './components/icons';
 import { RippleAvatar } from './components/Avatar';
 import { useTheme } from './theme';
 import { Welcome } from './screens/Welcome';
-import { Tour, tourSeen, type TourStep } from './components/Tour';
+import { Tour, type TourStep } from './components/Tour';
 import { captureJoinLink, sharedEnabled } from './shared/config';
 import { L } from './labels';
 
@@ -32,7 +30,7 @@ const Report = lazy(() => import('./screens/Report').then((m) => ({ default: m.R
 const Shared = lazy(() => import('./screens/Shared'));
 const ImportSheet = lazy(() => import('./components/ImportSheet').then((m) => ({ default: m.ImportSheet })));
 
-export type Tab = 'home' | 'tx' | 'card' | 'budget' | 'split' | 'settings' | 'shared' | 'report' | 'goals' | 'calendar';
+export type Tab = 'home' | 'tx' | 'card' | 'budget' | 'split' | 'settings' | 'shared' | 'report' | 'goals' | 'calendar' | 'me';
 
 const tabs: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: L.nav.tabs.home, icon: 'home' },
@@ -54,19 +52,18 @@ const titles: Record<Tab, string> = {
   report: L.nav.titles.report,
   goals: L.goals.title,
   calendar: L.calendar.title,
+  me: L.nav.titles.me,
 };
 
 const homeTour = (hasCard: boolean): TourStep[] => {
   const s = L.tour.home;
   return [
     { target: '.nav__add', ...s.add },
-    { target: '.hero2', ...s.hero },
-    { target: '.tiles', ...s.pills },
+    { target: '.today-hero', ...s.hero },
     { target: '[data-tour="tx"]', ...s.tx },
     { target: '[data-tour="budget"]', ...s.budget },
     hasCard ? { target: '[data-tour="card"]', ...s.card } : { target: '[data-tour="split"]', ...s.split },
     { target: '.avatar-btn', ...s.account },
-    { target: '[data-tour="settings"]', ...s.settings },
   ];
 };
 
@@ -94,7 +91,7 @@ function Main() {
   const [spendPeriod, setSpendPeriod] = useState(() => monthOf(todayISO()));
   const [cardPeriod, setCardPeriod] = useState(() => nextDuePeriod(todayISO(), data.settings));
   // Bấm thông báo "nhắc ghi chi tiêu" → mở thẳng bảng ghi khoản.
-  const [form, setForm] = useState<Transaction | 'new' | 'transfer' | null>(() => (new URLSearchParams(location.search).has('add') ? 'new' : null));
+  const [form, setForm] = useState<Transaction | 'new' | 'transfer' | 'income' | null>(() => (new URLSearchParams(location.search).has('add') ? 'new' : null));
   useEffect(() => {
     if (location.search.includes('add')) history.replaceState(null, '', location.pathname);
   }, []);
@@ -122,9 +119,17 @@ function Main() {
   const [payCard, setPayCard] = useState<{ amount: number; cardId: string; period: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [settingsSection, setSettingsSection] = useState<Section>();
-  const openSettings = (section?: Section) => {
+  // Màn phụ mở từ trang Tôi thì nút quay lại về Tôi; còn lại về Hôm nay.
+  const [backTo, setBackTo] = useState<Tab>('home');
+  const [chat, setChat] = useState(false);
+  const openSettings = (section?: Section, from: Tab = 'home') => {
     setSettingsSection(section);
+    setBackTo(from);
     setTab('settings');
+  };
+  const openSub = (t: Tab, from: Tab = 'home') => {
+    setBackTo(from);
+    setTab(t);
   };
   const [theme, toggleTheme] = useTheme();
   // Hướng dẫn nhanh: tự hiện cho người mới; "Xem lại" trong Hướng dẫn sử dụng thì hiện lại từ đầu.
@@ -139,7 +144,7 @@ function Main() {
   }, []);
   const edit = (t: Transaction) => (isLoan(t) ? setLoan(t) : setForm(t));
   const hasCard = data.accounts.some((a) => a.kind === 'credit');
-  const isSub = (tab === 'split' && hasCard) || tab === 'settings' || tab === 'shared' || tab === 'report' || tab === 'goals' || tab === 'calendar';
+  const isSub = (tab === 'split' && hasCard) || tab === 'settings' || tab === 'shared' || tab === 'report' || tab === 'goals' || tab === 'calendar' || tab === 'me';
 
   const navItem = (t: (typeof tabs)[number]) => (
     <button key={t.id} data-tour={t.id} className="nav__item" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
@@ -164,41 +169,42 @@ function Main() {
         {navItem(tabs[2])}
         {navItem(hasCard ? tabs[3] : splitTab)}
       </nav>
-      <ChatBot />
       <main className="main">
         <SaveBanner />
         <header className="topbar">
           {isSub ? (
-            <button className="back" onClick={() => setTab('home')}>
+            <button className="back" onClick={() => setTab(tab === 'me' ? 'home' : backTo)}>
               <Icon name="left" size={22} />
               {titles[tab]}
             </button>
           ) : (
             <div className="topbar__title">
-              <button className="avatar-btn" aria-label={L.nav.account} onClick={() => openSettings('account')}>
+              <button className="avatar-btn" aria-label={L.nav.account} onClick={() => setTab('me')}>
                 <RippleAvatar size={44} />
               </button>
               {titles[tab] && <h1>{titles[tab]}</h1>}
             </div>
           )}
           <div className="topbar__actions">
+            {aiReady() && (
+              <button className="icon-btn" aria-label={L.nav.ai} onClick={() => setChat(true)}>
+                <Icon name="stars_2" />
+              </button>
+            )}
             <button className="icon-btn" aria-label={hidden ? L.privacy.show : L.privacy.hide} aria-pressed={hidden} onClick={toggleHidden}>
               <Icon name={hidden ? 'visibility_off' : 'visibility'} />
             </button>
-            {!isSub && (
-              <button className="icon-btn" data-tour="settings" aria-label={L.nav.settings} onClick={() => openSettings()}>
-                <Icon name="settings" />
-              </button>
-            )}
           </div>
         </header>
         {tab === 'home' && (
           <Overview
-            go={(t) => (t === 'settings' ? openSettings('data') : setTab(t))}
+            go={(t) => (t === 'settings' ? openSettings('data') : openSub(t))}
             onEdit={edit}
             onHelp={() => openSettings('help')}
             onTransfer={() => setForm('transfer')}
             onAdd={() => setForm('new')}
+            onIncome={() => setForm('income')}
+            onPay={(amount, cardId, period) => setPayCard({ amount, cardId, period })}
             remindToday={dailyDue(data)}
           />
         )}
@@ -212,10 +218,19 @@ function Main() {
             onAddInstallment={setInstCard}
           />
         )}
-        {tab === 'budget' && <Budget period={spendPeriod} setPeriod={setSpendPeriod} onEdit={edit} />}
+        {(tab === 'budget' || tab === 'goals' || tab === 'calendar') && (
+          <Plan key={tab} initial={tab} period={spendPeriod} setPeriod={setSpendPeriod} onEdit={edit} />
+        )}
         {tab === 'split' && <Split />}
-        {tab === 'goals' && <Goals />}
-        {tab === 'calendar' && <Calendar />}
+        {tab === 'me' && (
+          <Me
+            onSplit={() => openSub('split', 'me')}
+            onReport={() => openSub('report', 'me')}
+            onShared={sharedEnabled ? () => openSub('shared', 'me') : undefined}
+            onSettings={(s) => openSettings(s, 'me')}
+            onTransfer={() => setForm('transfer')}
+          />
+        )}
         {tab === 'report' && (
           <Suspense fallback={<p className="empty">{L.common.loading}</p>}>
             <Report />
@@ -231,11 +246,11 @@ function Main() {
         )}
       </main>
       {tab === 'home' && tourRun > 0 && !form && <Tour key={tourRun} id="home" steps={homeTour(hasCard)} />}
-      {tab === 'home' && !form && tourSeen('home') && <NewTip id="bot" target=".bot" />}
+      {chat && <ChatSheet onClose={() => setChat(false)} />}
       {form && (
         <TxForm
-          tx={form === 'new' || form === 'transfer' ? undefined : form}
-          initialKind={form === 'transfer' ? 'transfer' : undefined}
+          tx={form === 'new' || form === 'transfer' || form === 'income' ? undefined : form}
+          initialKind={form === 'transfer' ? 'transfer' : form === 'income' ? 'income' : undefined}
           onClose={() => setForm(null)}
           onLoan={() => {
             setForm(null);

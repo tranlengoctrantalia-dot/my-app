@@ -1,0 +1,98 @@
+/**
+ * Trang "Hôm nay" (TASK-0021 Đợt 3a): tách số "Dự kiến cuối tháng" thành từng phần, và gom các việc cần xử lý.
+ * Chỉ đọc kết quả của `cashflow` / `cardReserves`, không đổi cách tính.
+ */
+import { owedIncoming } from './advice';
+import { budgetReport, incomeIn, monthOf, periodInfo, sum } from './calc';
+import type { Cashflow, Flow, Shortage } from './cashflow';
+import type { Account, AppData, ISODate, PeriodKey } from './types';
+
+export interface EndOfMonth {
+  cash: number;
+  /** Đã cất vào Mục tiêu mà chưa trừ ví (trừ ra). */
+  setAway: number;
+  /** Tiền vào dự kiến tới cuối tháng (lương chưa về…). */
+  income: number;
+  fixed: number;
+  /** Các kỳ thẻ đến hạn tới cuối tháng (gồm quá hạn). */
+  cards: number;
+  cardFlows: Flow[];
+  saving: number;
+  /** Khoản ra khác (nếu có). */
+  other: number;
+  /** Ngân sách ăn tiêu còn lại, coi như sẽ tiêu hết. */
+  flex: number;
+  total: number;
+}
+
+/** Tách `cashflow().endOfMonth` thành từng phần; tổng các phần = `endOfMonth`. */
+export function endOfMonthParts(sp: Cashflow): EndOfMonth {
+  const inMonth = sp.flows.filter((f) => f.date <= sp.monthEnd);
+  const outOf = (kind: Flow['kind']) => sum(inMonth.filter((f) => f.out && f.kind === kind).map((f) => f.amount));
+  const cardFlows = inMonth.filter((f) => f.out && f.kind === 'card');
+  const income = sum(inMonth.filter((f) => !f.out).map((f) => f.amount));
+  const fixed = outOf('fixed');
+  const cards = sum(cardFlows.map((f) => f.amount));
+  const saving = outOf('saving');
+  const other = sum(inMonth.filter((f) => f.out && f.kind !== 'fixed' && f.kind !== 'card' && f.kind !== 'saving').map((f) => f.amount));
+  const total = sp.cash - sp.setAway + income - fixed - cards - saving - other - sp.flexLeft;
+  return { cash: sp.cash, setAway: sp.setAway, income, fixed, cards, cardFlows, saving, other, flex: sp.flexLeft, total };
+}
+
+/** Đã qua ngày lương mà thu trong tháng chưa tới nửa số thu đặt ở Ngân sách → có thể quên ghi lương. Không tự cộng vào dự báo. */
+export function salaryMissing(data: AppData, today: ISODate): { date: ISODate; amount: number } | undefined {
+  const month = monthOf(today);
+  const expected = budgetReport(data, month).income;
+  if (expected <= 0) return undefined;
+  const date = periodInfo(month, data.settings).salary;
+  const got = incomeIn(data, month);
+  if (date > today || got >= expected / 2) return undefined;
+  return { date, amount: expected - got };
+}
+
+export type Todo =
+  /** Thẻ quá hạn; `short` = còn thiếu bao nhiêu tiền thật để trả (gộp cảnh báo thiếu tiền cùng nghĩa vụ). */
+  | { kind: 'overdue'; card: Account; amount: number; period: PeriodKey; due: ISODate; short?: number }
+  | { kind: 'short'; shortage: Shortage }
+  | { kind: 'salary'; date: ISODate; amount: number }
+  | { kind: 'statement'; cards: Account[] }
+  | { kind: 'late'; person: string; amount: number; date: ISODate }
+  | { kind: 'saving'; shortage: Shortage }
+  | { kind: 'remind' }
+  | { kind: 'recap'; period: PeriodKey }
+  | { kind: 'odd'; n: number };
+
+/** Đỏ = rủi ro (thiếu tiền nghĩa vụ), cam = cần để ý, trung tính = nhắc. */
+export const todoTone = (t: Todo): 'risk' | 'warn' | 'info' =>
+  t.kind === 'overdue' || t.kind === 'short' ? 'risk' : t.kind === 'remind' || t.kind === 'recap' || t.kind === 'odd' ? 'info' : 'warn';
+
+/** Việc cần xử lý, gấp nhất trước. Cảnh báo thiếu tiền gắn vào dòng thẻ quá hạn nếu cùng một nghĩa vụ. */
+export function todoList(data: AppData, sp: Cashflow, today: ISODate, extra: { remind?: boolean; recap?: PeriodKey; odd?: number } = {}): Todo[] {
+  const out: Todo[] = [];
+  let shortUsed = false;
+  for (const r of sp.reserves) {
+    if (r.overdueLeft <= 0) continue;
+    const first = r.periods.find((p) => p.overdue);
+    if (!first) continue;
+    const s = sp.shortage;
+    const same = !!s && !shortUsed && s.date === today && s.cause.kind === 'card' && s.cause.cardId === r.card.id && !!s.cause.overdue;
+    if (same) shortUsed = true;
+    out.push({ kind: 'overdue', card: r.card, amount: r.overdueLeft, period: first.period, due: first.due, short: same ? s!.amount : undefined });
+  }
+  if (sp.shortage && !shortUsed) out.push({ kind: 'short', shortage: sp.shortage });
+  const sal = salaryMissing(data, today);
+  if (sal) out.push({ kind: 'salary', ...sal });
+  if (sp.pending.length) out.push({ kind: 'statement', cards: sp.pending });
+  const late = new Map<string, { amount: number; date: ISODate }>();
+  for (const i of owedIncoming(data, today))
+    if (i.late) {
+      const x = late.get(i.person);
+      late.set(i.person, { amount: (x?.amount ?? 0) + i.amount, date: x && x.date < i.date ? x.date : i.date });
+    }
+  for (const [person, x] of late) out.push({ kind: 'late', person, ...x });
+  if (sp.savingShort) out.push({ kind: 'saving', shortage: sp.savingShort });
+  if (extra.remind) out.push({ kind: 'remind' });
+  if (extra.recap) out.push({ kind: 'recap', period: extra.recap });
+  if (extra.odd) out.push({ kind: 'odd', n: extra.odd });
+  return out;
+}

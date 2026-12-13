@@ -11,6 +11,15 @@ export const setMoneyMask = (on: boolean) => {
 };
 export const money = (n: number) => (masked ? `${L.privacy.mask}đ` : `${nf.format(Math.round(n))}đ`);
 export const plain = (n: number) => nf.format(Math.round(n));
+/** Số gọn cho ô nhỏ: 860k · 1,2tr · 12tr (ẩn số tiền thì vẫn che). */
+export function moneyShort(n: number) {
+  if (masked) return `${L.privacy.mask}đ`;
+  const a = Math.abs(n);
+  const sign = n < 0 ? '−' : '';
+  if (a >= 1_000_000) return `${sign}${(Math.floor(a / 100_000) / 10).toLocaleString('vi-VN')}tr`;
+  if (a >= 1_000) return `${sign}${Math.floor(a / 1_000)}k`;
+  return `${sign}${Math.round(a)}đ`;
+}
 
 /** Đọc số người dùng gõ: bỏ mọi ký tự không phải số / dấu trừ. */
 export function parseMoney(s: string): number {

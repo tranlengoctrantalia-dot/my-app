@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { askMoney, type ChatMsg } from '../ai/chat';
 import { AiError } from '../ai/extract';
+import { getApiKey } from '../ai/key';
 import { todayISO } from '../domain/calc';
 import { useStore } from '../store';
 import { L } from '../labels';
@@ -75,20 +76,11 @@ export function MiniMarkdown({ text }: { text: string }) {
   return <>{out}</>;
 }
 
-/** Nút robot ở góc màn hình + khung hỏi đáp về tiền. Lịch sử chat chỉ giữ khi đang mở. */
-export function ChatBot() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button className="bot" aria-label={L.bot.open} onClick={() => setOpen(true)}>
-        <RobotArt />
-      </button>
-      {open && <ChatSheet onClose={() => setOpen(false)} />}
-    </>
-  );
-}
+/** Đã cài khoá AI (Gemini / Claude) chưa: chưa cài thì ẩn nút AI trên thanh đầu (TASK-0021 Đợt 3a, bỏ robot nổi). */
+export const aiReady = () => !!getApiKey();
 
-function ChatSheet({ onClose }: { onClose: () => void }) {
+/** Khung hỏi đáp về tiền. Lịch sử chat chỉ giữ khi đang mở. */
+export function ChatSheet({ onClose }: { onClose: () => void }) {
   const { data } = useStore();
   const [msgs, setMsgs] = useState<ChatMsg[]>([]);
   const [text, setText] = useState('');
