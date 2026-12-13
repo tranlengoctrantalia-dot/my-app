@@ -1,0 +1,238 @@
+/**
+ * TASK-0021 Đợt 1 — MỘT bộ tính tiền cho cả app (Tổng quan, Dòng tiền, Thẻ, trợ lý).
+ *
+ * Nguyên tắc (Tran + Tèo chốt):
+ * | Khoản                    | Có thể chi hôm nay | Dự báo              |
+ * | Tiền mặt, tài khoản      | có                 | có                  |
+ * | Lương chưa về            | không              | đúng ngày nhận      |
+ * | Bạn chưa hẹn trả         | không              | không               |
+ * | Bạn đã hẹn trả           | không              | kịch bản riêng      |
+ * | Hạn mức thẻ              | không              | không               |
+ * | Nợ thẻ (cả quá hạn)      | chừa ngay          | đúng hạn (quá hạn = hôm nay) |
+ * | Cố định chưa trả         | chừa               | đúng ngày (nếu biết), không thì hôm nay |
+ * | Tiết kiệm đã cam kết     | chừa               | hôm nay             |
+ *
+ * Quẹt thẻ: tiền tiêu tính vào ngân sách lúc quẹt; tiền mặt chỉ giảm lúc trả thẻ. Ở đây nợ thẻ trừ vào tiền đang có
+ * một lần (chừa), trả thẻ là chuyển tiền (không phải chi) → không tính trùng.
+ */
+import { budgetReport, incomeIn, live, monthOf, monthRange, periodInfo, sum, accountBalance } from './calc';
+import { cardReserves, isSaveCategory, saveGoal, type CardReserve } from './reserve';
+import { splitsOf } from './split';
+import type { Account, AppData, ISODate, PeriodKey } from './types';
+
+export type FlowKind = 'card' | 'fixed' | 'saving' | 'salary' | 'promise';
+
+export interface Flow {
+  date: ISODate;
+  kind: FlowKind;
+  /** Tên hiển thị: tên thẻ, tên danh mục, tên người. */
+  label: string;
+  /** Luôn dương; `out` cho biết tiền ra hay vào. */
+  amount: number;
+  out: boolean;
+  /** Nợ thẻ đã quá hạn (ngày gốc ở `due`). */
+  overdue?: boolean;
+  due?: ISODate;
+  cardId?: string;
+  period?: PeriodKey;
+  categoryId?: string;
+  person?: string;
+}
+
+export interface Shortage {
+  /** Ngày bắt đầu thiếu. */
+  date: ISODate;
+  /** Số thiếu cuối ngày đó. */
+  amount: number;
+  /** Thiếu nhiều nhất trước lần có tiền vào kế tiếp. */
+  worst: number;
+  /** Khoản làm bắt đầu thiếu. */
+  cause: Flow;
+}
+
+export interface Cashflow {
+  today: ISODate;
+  month: PeriodKey;
+  monthEnd: ISODate;
+  /** Số ngày còn lại trong tháng, tính cả hôm nay. */
+  daysLeft: number;
+  /** Tiền đang có thật (ví + tài khoản, không tính thẻ, không tính người khác còn nợ). */
+  cash: number;
+  /** Chưa nhập số dư ví nào: tiền đang có lấy từ Cài đặt. */
+  fromSettings: boolean;
+  /** Cố định còn phải chi tháng này (không tính phần để dành). */
+  fixed: number;
+  /** Tổng nợ thẻ còn phải trả (mọi kỳ chưa xong, cả quá hạn và kỳ đang quẹt). */
+  cards: number;
+  /** Nợ thẻ đã quá hạn. */
+  overdue: number;
+  /** Để dành tháng này còn thiếu. */
+  saving: number;
+  /** Đã bỏ vào Mục tiêu mà chưa trừ ví: vẫn nằm trong ví nhưng đã cất riêng. */
+  setAway: number;
+  /** Tiền rảnh = tiền đang có − cố định − thẻ − để dành − đã cất. */
+  free: number;
+  /** Ngân sách ăn tiêu còn lại tháng này (undefined = chưa đặt). */
+  budgetLeft?: number;
+  /** Còn tiêu được cả tháng = số nhỏ hơn giữa tiền rảnh và ngân sách còn lại. */
+  amount: number;
+  limitedBy: 'cash' | 'budget';
+  /** Có thể chi hôm nay = còn tiêu được ÷ số ngày còn lại (làm tròn xuống nghìn, âm thì 0). */
+  perDay: number;
+  /** Thẻ qua ngày chốt mà chưa xác nhận số sao kê. */
+  pending: Account[];
+  reserves: CardReserve[];
+  goal: ReturnType<typeof saveGoal>;
+  /** Lương còn chưa về trong tháng (theo Ngân sách), đúng ngày lương. */
+  salary?: { date: ISODate; amount: number };
+  /** Mọi khoản tiền ra / vào theo ngày (không gồm tiền người khác hẹn trả). */
+  flows: Flow[];
+  /** Tiền người khác đã hẹn ngày trả (chưa trễ hẹn): chỉ dùng cho kịch bản. */
+  promised: Flow[];
+  /** Ngày đầu tiên tiền không đủ (chưa tính tiền người khác hẹn trả). */
+  shortage?: Shortage;
+  /** Nếu mọi người trả đúng hẹn: còn thiếu không (undefined = hết thiếu). Chỉ có khi có người hẹn. */
+  shortageIfPromised?: Shortage;
+  /** Dự kiến còn lại cuối tháng: tiền đang có + lương − các khoản tới cuối tháng − ngân sách ăn tiêu còn lại. */
+  endOfMonth: number;
+  /** Ngân sách ăn tiêu còn lại dùng trong dự kiến cuối tháng (≥ 0). */
+  flexLeft: number;
+}
+
+const days = (a: ISODate, b: ISODate) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Ngày `day` trong tháng `month` (tháng ngắn thì ngày cuối tháng). */
+const dayIn = (month: PeriodKey, day: number) => {
+  const [y, m] = month.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return `${month}-${pad(Math.min(day, last))}`;
+};
+
+/**
+ * Đi từng khoản theo ngày; trả về ngày đầu tiên tiền âm.
+ * `amount` = số thiếu cuối ngày đó; `worst` = thiếu nhiều nhất trước khi có tiền vào lại.
+ */
+export function firstShortage(start: number, flows: Flow[]): Shortage | undefined {
+  let bal = start;
+  let found: Shortage | undefined;
+  for (const f of flows) {
+    if (found && !f.out) return found;
+    bal += f.out ? -f.amount : f.amount;
+    if (bal < 0) {
+      if (!found) found = { date: f.date, amount: -bal, worst: -bal, cause: f };
+      else {
+        if (f.date === found.date) found.amount = -bal;
+        found.worst = Math.max(found.worst, -bal);
+      }
+    }
+  }
+  return found;
+}
+
+/** Sắp theo ngày; cùng ngày thì tiền ra trước tiền vào (tính phía an toàn). */
+const byDate = (a: Flow, b: Flow) => a.date.localeCompare(b.date) || Number(b.out) - Number(a.out);
+
+export function cashflow(data: AppData, today: ISODate): Cashflow {
+  const month = monthOf(today);
+  const monthEnd = monthRange(month).end;
+  const daysLeft = days(today, monthEnd) + 1;
+  const tracked = data.accounts.filter((a) => a.kind !== 'credit' && a.balanceAdjust !== undefined);
+  const cash = tracked.length ? sum(tracked.map((a) => accountBalance(data, a.id, today))) : data.settings.cashOnHand;
+  const r = budgetReport(data, month);
+  const cat = new Map(data.categories.map((c) => [c.id, c]));
+  const saveIds = new Set(data.categories.filter(isSaveCategory).map((c) => c.id));
+  // Ngày trả cố định: lấy từ khoản định kỳ cùng danh mục (nếu có), không biết thì chừa ngay hôm nay.
+  const dueDay = new Map<string, number>();
+  for (const x of data.recurring ?? []) if (x.kind !== 'income' && !dueDay.has(x.categoryId)) dueDay.set(x.categoryId, x.day);
+  const when = (categoryId: string) => {
+    const d = dueDay.get(categoryId);
+    const date = d ? dayIn(month, d) : today;
+    return date < today ? today : date;
+  };
+
+  const flows: Flow[] = [];
+  const fixedRows = r.rows.filter((x) => cat.get(x.categoryId)?.kind === 'fixed' && !saveIds.has(x.categoryId) && x.remaining > 0);
+  for (const x of fixedRows) flows.push({ date: when(x.categoryId), kind: 'fixed', label: cat.get(x.categoryId)?.name ?? '', amount: x.remaining, out: true, categoryId: x.categoryId });
+  const fixed = sum(fixedRows.map((x) => x.remaining));
+
+  const goal = saveGoal(data, month);
+  for (const l of goal.lines) {
+    const left = Math.max(0, l.target - l.done);
+    if (left > 0) flows.push({ date: today, kind: 'saving', label: cat.get(l.categoryId)?.name ?? '', amount: left, out: true, categoryId: l.categoryId });
+  }
+
+  const reserves = cardReserves(data, today);
+  for (const res of reserves)
+    for (const p of res.periods) {
+      const overdue = p.due < today;
+      flows.push({ date: overdue ? today : p.due, kind: 'card', label: res.card.name, amount: p.left, out: true, overdue, due: p.due, cardId: res.card.id, period: p.period });
+    }
+  const cards = sum(reserves.map((x) => x.left));
+  const overdue = sum(flows.filter((f) => f.overdue).map((f) => f.amount));
+
+  // Lương tháng này chưa về: số thu đặt ở Ngân sách − đã thu, đúng ngày lương.
+  const salaryDate = periodInfo(month, data.settings).salary;
+  const salaryLeft = salaryDate > today ? Math.max(0, r.income - incomeIn(data, month)) : 0;
+  const salary = salaryLeft > 0 ? { date: salaryDate, amount: salaryLeft } : undefined;
+  if (salary) flows.push({ date: salary.date, kind: 'salary', label: '', amount: salary.amount, out: false });
+  flows.sort(byDate);
+
+  // Đã bỏ vào Mục tiêu (không phải tiền có từ trước) mà không có giao dịch trừ ví tương ứng: vẫn trong ví nhưng đã cất riêng.
+  const deposited = sum((data.goals ?? []).flatMap((g) => g.deposits.filter((d) => !d.opening && monthOf(d.date) === month && d.date <= today).map((d) => d.amount)));
+  const savedByTx = sum(live(data).filter((t) => !t.kind && saveIds.has(t.categoryId) && monthOf(t.date) === month && t.accountId).map((t) => t.myShare));
+  const setAway = Math.max(0, deposited - savedByTx);
+  const saving = goal.missing;
+  const free = cash - fixed - cards - saving - setAway;
+
+  const flex = [...r.rows, ...r.unbudgeted].filter((x) => cat.get(x.categoryId)?.kind === 'spend');
+  const limit = sum(flex.map((x) => x.limit));
+  const budgetLeft = limit > 0 ? limit - sum(flex.map((x) => x.spent)) : undefined;
+  const limitedBy = budgetLeft !== undefined && budgetLeft < free ? 'budget' : 'cash';
+  const amount = limitedBy === 'budget' ? budgetLeft! : free;
+  const perDay = amount > 0 ? Math.floor(amount / daysLeft / 1000) * 1000 : 0;
+
+  const start = cash - setAway;
+  const shortage = firstShortage(start, flows);
+
+  // Kịch bản: người đã hẹn ngày trả (chưa trễ) trả đúng hẹn.
+  const promises = data.settings.promises ?? {};
+  const owedBy = new Map<string, number>();
+  for (const t of live(data)) {
+    if (t.kind === 'borrow') continue;
+    for (const s of splitsOf(t)) if (s.amount > s.paid && promises[s.person] && promises[s.person] >= today) owedBy.set(s.person, (owedBy.get(s.person) ?? 0) + s.amount - s.paid);
+  }
+  const promised: Flow[] = [...owedBy].map(([person, v]) => ({ date: promises[person], kind: 'promise', label: '', amount: v, out: false, person }));
+  const shortageIfPromised = promised.length ? firstShortage(start, [...flows, ...promised].sort(byDate)) : undefined;
+
+  const flexLeft = Math.max(0, budgetLeft ?? 0);
+  const endOfMonth = start + sum(flows.filter((f) => f.date <= monthEnd).map((f) => (f.out ? -f.amount : f.amount))) - flexLeft;
+
+  return {
+    today,
+    month,
+    monthEnd,
+    daysLeft,
+    cash,
+    fromSettings: !tracked.length,
+    fixed,
+    cards,
+    overdue,
+    saving,
+    setAway,
+    free,
+    budgetLeft,
+    amount,
+    limitedBy,
+    perDay,
+    pending: reserves.filter((x) => x.unconfirmed).map((x) => x.card),
+    reserves,
+    goal,
+    salary,
+    flows,
+    promised,
+    shortage,
+    shortageIfPromised,
+    endOfMonth,
+    flexLeft,
+  };
+}

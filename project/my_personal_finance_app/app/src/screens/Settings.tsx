@@ -5,7 +5,7 @@ import { todayISO } from '../domain/calc';
 import { money, uid } from '../domain/format';
 import { customRatios, peopleOf, personName, presetLabel } from '../domain/split';
 import type { Account, Category, Person, SplitPreset } from '../domain/types';
-import { isAppData, useStore } from '../store';
+import { downloadBackup, isAppData, useStore } from '../store';
 import { Card, MoneyInput, NumberInput, Sheet, Info } from '../components/ui';
 import { DriveCard } from '../sync/DriveCard';
 import { useDriveSync } from '../sync/DriveSync';
@@ -623,18 +623,11 @@ function AccountSection() {
 }
 
 function DataSection() {
-  const { data, dispatch } = useStore();
+  const { data, dispatch, savedAt } = useStore();
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
-  function exportJson() {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `vi-gon-${todayISO()}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
+  const exportJson = () => downloadBackup(data, todayISO());
 
   async function importJson(f: File) {
     try {
@@ -667,6 +660,7 @@ function DataSection() {
         </button>
       </Card>
       <Card title={L.settings.data.jsonTitle} info={L.settings.data.jsonHint}>
+        {savedAt && <p className="muted save-at">{t(L.save.lastSaved, { time: new Date(savedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) })}</p>}
         <Row>
           <button className="btn" onClick={exportJson}>
             {L.settings.data.download}

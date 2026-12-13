@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { starterCategories, starterData } from './data/starter';
 import { mergeSamePeople, migratePeople, migratePresets } from './domain/split';
 import type { Account, AppData, Budget, Category, Goal, Installment, Recurring, Settings, Transaction } from './domain/types';
@@ -222,18 +222,43 @@ export function isAppData(x: unknown): x is AppData {
   return !!d && d.version === 1 && Array.isArray(d.transactions) && Array.isArray(d.accounts) && !!d.settings;
 }
 
-const Ctx = createContext<{ data: AppData; dispatch: (a: Action) => void } | null>(null);
+const Ctx = createContext<{ data: AppData; dispatch: (a: Action) => void; saveError: boolean; savedAt?: number } | null>(null);
+
+const SAVED_AT = 'vi-cua-nang/saved-at';
+
+/** Tải bản sao lưu (file .json) về máy. */
+export function downloadBackup(data: AppData, today: string) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `vi-gon-${today}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [data, dispatch] = useReducer(reducer, undefined, load);
+  // Lưu thất bại (máy hết chỗ, chế độ riêng tư…): KHÔNG im lặng — hiện thanh đỏ để người dùng tải bản sao lưu (TASK-0021).
+  const [saveError, setSaveError] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | undefined>(() => {
+    try {
+      return Number(localStorage.getItem(SAVED_AT)) || undefined;
+    } catch {
+      return undefined;
+    }
+  });
   useEffect(() => {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
+      const now = Date.now();
+      localStorage.setItem(SAVED_AT, String(now));
+      setSavedAt(now);
+      setSaveError(false);
     } catch {
-      /* chế độ riêng tư: vẫn dùng được, chỉ không lưu */
+      setSaveError(true);
     }
   }, [data]);
-  const value = useMemo(() => ({ data, dispatch }), [data]);
+  const value = useMemo(() => ({ data, dispatch, saveError, savedAt }), [data, saveError, savedAt]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

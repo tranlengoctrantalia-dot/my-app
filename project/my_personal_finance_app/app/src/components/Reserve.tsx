@@ -5,7 +5,8 @@
 import { useState } from 'react';
 import { incomeIn, monthOf, statement, todayISO } from '../domain/calc';
 import { dm, money, uid } from '../domain/format';
-import { saveGoal, type CardPeriod, type CardReserve, type Spendable } from '../domain/reserve';
+import { saveGoal, type CardPeriod, type CardReserve } from '../domain/reserve';
+import type { Cashflow as Spendable } from '../domain/cashflow';
 import { payOldestFirst, personName, splitsOf } from '../domain/split';
 import type { Account, Counterparty, Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
@@ -48,6 +49,12 @@ export function SpendSheet({ sp, onClose, onBudget, onCards, onPlan }: { sp: Spe
           </dt>
           <dd className={sp.amount < 0 ? 'neg' : 'pos'}>{sp.pending.length ? R.pending : money(sp.amount)}</dd>
         </div>
+        {!sp.pending.length && (
+          <div className="ledger__subtotal">
+            <dt>{t(R.todayLine, { n: sp.daysLeft })}</dt>
+            <dd className="pos">{money(sp.perDay)}</dd>
+          </div>
+        )}
       </dl>
       <div className="form__actions">
         {(sp.cards > 0 || sp.pending.length > 0) && (
@@ -240,6 +247,7 @@ export function CardReserveCard({ reserves }: { reserves: CardReserve[] }) {
                       <span>
                         <b>{t(R.periodLine, { date: dm(p.due) })}</b>
                         <small>
+                          {p.overdue && <span className="tag tag--danger">{R.overdue}</span>}{' '}
                           <span className={`tag${p.status === 'unconfirmed' ? ' tag--warn' : p.status === 'confirmed' ? ' tag--ok' : ''}`}>{statusLabel[p.status]}</span>
                           {p.status === 'unconfirmed' && <> {R.confirm} →</>}
                         </small>
@@ -311,6 +319,12 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
     dispatch({ type: 'upsertAccount', account: { ...card, confirmed: n === undefined ? rest : { ...rest, [p.period]: n } } });
     onClose();
   };
+  // Phần còn lại đã trả ở ngân hàng (app không ghi) / sao kê thật thấp hơn app tính: ghi số sao kê = số đã trả.
+  // Tiền đã trả ở lại đúng kỳ này (không dồn sang kỳ sau). Bỏ được bằng "Bỏ xác nhận".
+  const paidOutside = () => {
+    if (!confirm(R.paidOutsideConfirm)) return;
+    save(p.paid);
+  };
   return (
     <Sheet title={t(R.confirmTitle, { card: cardName(card), date: dm(p.due) })} onClose={onClose}>
       <form
@@ -335,6 +349,12 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
             {R.confirmUndo}
           </button>
         )}
+        {p.overdue && (
+          <button type="button" className="btn btn--block" data-paid-outside onClick={paidOutside}>
+            {R.paidOutside}
+          </button>
+        )}
+        {p.overdue && <NewTip id="paidOutside" target="[data-paid-outside]" />}
       </form>
     </Sheet>
   );

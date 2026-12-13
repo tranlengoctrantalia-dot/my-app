@@ -10,8 +10,8 @@ describe('moneyContext', () => {
     const s = moneyContext(d, '2026-11-12');
     expect(s).toContain('## Số dư từng nguồn');
     expect(s).toContain('Momo (tiền có): 5.000.000đ');
-    expect(s).toContain('## Khả năng thanh toán');
-    expect(s).toContain('KẾT QUẢ:');
+    expect(s).toContain('## Dòng tiền tới');
+    expect(s).toContain('Có thể chi hôm nay'.toLowerCase());
     expect(s).toContain('## Ngân sách tháng 2026-11');
   });
 });

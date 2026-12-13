@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { starterData } from '../data/starter';
 import { spentByCategory } from './calc';
-import { cardReserve, saveGoal, spendable } from './reserve';
+import { cardReserve, saveGoal } from './reserve';
+import { cashflow as spendable } from './cashflow';
 import { payOldestFirst } from './split';
 import type { AppData, Transaction } from './types';
 

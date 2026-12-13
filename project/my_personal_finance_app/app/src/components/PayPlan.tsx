@@ -1,165 +1,162 @@
 import { Fragment, useState } from 'react';
-import { sum, todayISO } from '../domain/calc';
-import { buildPlan, check, type Incoming } from '../domain/advice';
+import { todayISO } from '../domain/calc';
+import { cashflow, type Flow } from '../domain/cashflow';
+import { owedIncoming } from '../domain/advice';
 import { bufferHave } from '../domain/coach';
 import { dm, money } from '../domain/format';
 import { personName } from '../domain/split';
-import { useLookups, useStore } from '../store';
+import { useStore } from '../store';
 import { L } from '../labels';
 import { t } from '../i18n';
 import { Sheet } from './ui';
 import { Piggy } from './Piggy';
 
 const P = L.plan;
-/** Thanh kéo ăn tiêu mỗi ngày: 0 → 500k, bước 5k. */
-const MAX_PER_DAY = 500_000;
-const STEP = 5_000;
 
-/** Gom tiền sắp nhận theo người: tổng, ngày cần nhận sớm nhất, có trễ hẹn không. */
-function byPerson(list: Incoming[]) {
-  const m = new Map<string, { amount: number; date: string; late: boolean }>();
-  for (const i of list) {
-    const cur = m.get(i.person);
-    m.set(i.person, cur ? { ...cur, amount: cur.amount + i.amount, date: i.date < cur.date ? i.date : cur.date } : { amount: i.amount, date: i.date, late: i.late });
-  }
-  return [...m.entries()].sort((a, b) => a[1].date.localeCompare(b[1].date));
+/** Tên một khoản trong dòng tiền. */
+export function flowName(f: Flow, people: Parameters<typeof personName>[0]) {
+  if (f.kind === 'salary') return P.flowSalary;
+  if (f.kind === 'card') return f.overdue ? t(P.flowCardOverdue, { card: f.label, date: dm(f.due!) }) : t(P.flowCard, { card: f.label });
+  if (f.kind === 'saving') return t(P.flowSaving, { name: f.label });
+  if (f.kind === 'promise') return t(P.flowPromise, { name: personName(people, f.person) });
+  return f.label;
 }
 
 /**
- * "Khả năng thanh toán": Tiền có − Tiền phải trả = Dư / Thiếu, viết cho người không làm tài chính.
- * Kéo thanh "ăn tiêu mỗi ngày" để xem kết quả đổi theo.
+ * "Dòng tiền": đi từng ngày tới cuối tháng (và các hạn thẻ sau đó) — ngày nào thiếu thì báo.
+ * Cùng bộ tính với "Có thể chi hôm nay" (domain/cashflow.ts): không còn 2 số trái nhau.
  */
 export function PayPlanSheet({ onClose, onCards }: { onClose: () => void; onCards: () => void }) {
   const { data, dispatch } = useStore();
-  const { category } = useLookups();
-  const plan = buildPlan(data, todayISO());
-  // Mặc định theo Ngân sách (chi linh hoạt còn lại ÷ số ngày còn lại); kéo để thử mức khác.
-  const [perDay, setPerDay] = useState(Math.min(MAX_PER_DAY, Math.round(plan.flexPerDay / STEP) * STEP));
-  // Người đang sửa ngày hẹn trả.
+  const today = todayISO();
+  const cf = cashflow(data, today);
   const [editing, setEditing] = useState<string | null>(null);
-  const r = check(plan, perDay);
-  const buffer = bufferHave(data, plan.today);
-  // Tiền nhận lại cho hóa đơn tháng sau: không tính tháng này (thẻ đó cũng chưa phải trả).
-  const people = byPerson(plan.incoming.filter((i) => i.date <= plan.monthEnd));
+  const buffer = bufferHave(data, today);
+  // Người còn nợ (không tính vào tiền có): gom theo người để hẹn ngày.
+  const owed = new Map<string, { amount: number; late: boolean }>();
+  for (const i of owedIncoming(data, today)) {
+    const cur = owed.get(i.person);
+    owed.set(i.person, { amount: (cur?.amount ?? 0) + i.amount, late: (cur?.late ?? false) || i.late });
+  }
   const setPromise = (id: string, date: string) => {
     const rest = { ...(data.settings.promises ?? {}) };
     if (date) rest[id] = date;
     else delete rest[id];
     dispatch({ type: 'settings', patch: { promises: rest } });
   };
-  const row = (label: string, amount: number, hint?: string, key = label, onClick?: () => void) => (
-    <div key={key} onClick={onClick} className={onClick ? 'payplan__tap' : undefined}>
-      <dt>
-        {label}
-        {hint && <small className="payplan__hint">{hint}</small>}
-      </dt>
-      <dd>{money(amount)}</dd>
-    </div>
-  );
-  const total = (label: string, amount: number) => (
-    <div className="ledger__total">
-      <dt>{label}</dt>
-      <dd>{money(amount)}</dd>
-    </div>
-  );
 
+  // Số dư chạy dọc theo ngày (không trừ ăn tiêu, để thấy đúng ngày nào thiếu vì khoản nào).
+  let bal = cf.cash - cf.setAway;
+  const short = cf.shortage;
+  const later = cf.flows.filter((f) => f.date > cf.monthEnd);
+  const flowRow = (f: Flow, i: number) => {
+    bal += f.out ? -f.amount : f.amount;
+    return (
+      <div key={`${f.date}-${i}`} className={bal < 0 ? 'payplan__neg' : undefined}>
+        <dt>
+          <small className="muted">{dm(f.date)}</small> {flowName(f, data.settings)}
+        </dt>
+        <dd>
+          <span className={f.out ? '' : 'pos'}>{(f.out ? '− ' : '+ ') + money(f.amount)}</span>
+          <small className={`payplan__bal ${bal < 0 ? 'neg' : 'muted'}`}>{money(bal)}</small>
+        </dd>
+      </div>
+    );
+  };
   return (
-    <Sheet title={t(P.title, { month: Number(plan.month.slice(5, 7)) })} onClose={onClose}>
+    <Sheet title={P.flowTitle} onClose={onClose} info={P.flowInfo}>
       <div className="payplan">
-        {/* Kết quả + thanh kéo ăn tiêu: nhìn 5 giây là biết đủ hay thiếu. */}
-        <div className="payplan__stick">
-          <div className="payplan__head">
-            <Piggy mood={r.left < 0 ? 'sad' : 'happy'} size={68} />
-            <div>
-              <p className={`payplan__big ${r.left < 0 ? 'neg' : 'pos'}`}>{t(r.left < 0 ? P.short : P.surplus, { amount: money(Math.abs(r.left)) })}</p>
-              {r.left < 0 && r.savings > 0 && (
-                <p className={`payplan__alt ${r.leftNoSaving < 0 ? 'neg' : 'pos'}`}>
-                  {t(r.leftNoSaving < 0 ? P.noSavingShort : P.noSavingOk, { saving: money(r.savings), amount: money(Math.abs(r.leftNoSaving)) })}
-                </p>
-              )}
-            </div>
+        <div className="payplan__head">
+          <Piggy mood={short ? 'sad' : 'happy'} size={68} />
+          <div>
+            <p className={`payplan__big ${short ? 'neg' : 'pos'}`}>
+              {short ? t(P.flowShort, { amount: money(short.amount), date: dm(short.date) }) : P.flowOk}
+            </p>
+            {short && <p className="payplan__alt">{flowName(short.cause, data.settings)}</p>}
+            {short && short.worst > short.amount && <p className="payplan__alt neg">{t(P.flowWorst, { amount: money(short.worst) })}</p>}
+            <p className={`payplan__alt ${cf.endOfMonth < 0 ? 'neg' : ''}`}>{t(P.flowEnd, { amount: (cf.endOfMonth < 0 ? '−' : '+') + money(Math.abs(cf.endOfMonth)) })}</p>
           </div>
-          <h4>{t(P.perDay, { amount: money(perDay) })}</h4>
-          <input type="range" min={0} max={MAX_PER_DAY} step={STEP} value={perDay} onChange={(e) => setPerDay(Number(e.target.value))} aria-label={P.perDayAria} className="payplan__range" />
-          <p className="payplan__note">
-            {plan.flexOver > 0 && (
-              <>
-                {t(P.flexOver, { amount: money(plan.flexOver) })}
-                {' · '}
-              </>
-            )}
-            {r.maxPerDay > 0 ? t(P.maxPerDay, { amount: money(r.maxPerDay) }) : P.noRoom}
-            {plan.flexPerDay > 0 && perDay !== plan.flexPerDay && (
-              <>
-                {' · '}
-                <button type="button" className="link" onClick={() => setPerDay(plan.flexPerDay)}>
-                  {t(P.backToBudget, { amount: money(plan.flexPerDay) })}
-                </button>
-              </>
-            )}
-          </p>
         </div>
 
         <section>
-          <h4>{P.have}</h4>
-          <dl className="ledger ledger--sheet">
-            {row(P.cash, plan.cash)}
-            {plan.salary && row(t(P.salary, { date: dm(plan.salary.date) }), plan.salary.amount)}
-            {people.map(([id, v]) => (
-              <Fragment key={id}>
-                {row(
-                  t(P.paysBack, { name: personName(data.settings, id) }),
-                  v.amount,
-                  v.late ? t(P.late, { date: dm(v.date) }) : t(P.needBy, { date: dm(v.date) }),
-                  id,
-                  () => setEditing(editing === id ? null : id),
-                )}
-                {editing === id && (
-                  <div className="payplan__promise">
-                    <label>
-                      <span>{P.promiseLabel}</span>
-                      <input type="date" value={data.settings.promises?.[id] ?? ''} onChange={(e) => setPromise(id, e.target.value)} />
-                    </label>
-                  </div>
-                )}
-              </Fragment>
-            ))}
-            {total(P.haveTotal, r.have)}
+          <dl className="ledger ledger--sheet payplan__flow">
+            <div>
+              <dt>{t(P.flowStart, { date: dm(today) })}</dt>
+              <dd>{money(bal)}</dd>
+            </div>
+            {cf.flows.filter((f) => f.date <= cf.monthEnd).map((f, i) => flowRow(f, i))}
+            {cf.flexLeft > 0 && (
+              <div>
+                <dt>{t(P.flowFlex, { days: cf.daysLeft })}</dt>
+                <dd>− {money(cf.flexLeft)}</dd>
+              </div>
+            )}
+            <div className="ledger__subtotal">
+              <dt>{t(P.flowEndLine, { date: dm(cf.monthEnd) })}</dt>
+              <dd className={cf.endOfMonth < 0 ? 'neg' : 'pos'}>{money(cf.endOfMonth)}</dd>
+            </div>
           </dl>
         </section>
 
-        <section>
-          <h4>{P.pay}</h4>
-          <dl className="ledger ledger--sheet">
-            {plan.fixed.map((f) => row(category(f.categoryId)?.name ?? '', f.amount, undefined, f.categoryId))}
-            {plan.cards.map((c) => row(t(P.card, { card: c.name, date: dm(c.due) }), c.amount, undefined, c.id))}
-            {r.spend > 0 && row(t(P.spend, { perDay: money(perDay), days: plan.days }), r.spend)}
-            {total(P.payTotal, r.pay)}
-          </dl>
-        </section>
-
-        {/* Điều kiện: tiền người khác trả lại phải về đúng hạn thì kết quả trên mới đúng. */}
-        {(people.some(([, v]) => !v.late) || r.dip) && (
+        {later.length > 0 && (
           <section>
-            <h4>{P.conditions}</h4>
-            <ul className="payplan__list">
-              {people
-                .filter(([, v]) => !v.late)
-                .map(([id, v]) => (
-                  <li key={id}>{t(P.remind, { name: personName(data.settings, id), amount: money(v.amount), date: dm(v.date) })}</li>
-                ))}
-              {r.dip && <li>{t(P.dip, { date: dm(r.dip.date), card: r.dip.card, amount: money(r.dip.amount) })}</li>}
-            </ul>
-            {sum(plan.incoming.filter((i) => i.late).map((i) => i.amount)) > 0 && <p className="payplan__note">{P.lateNote}</p>}
+            <h4>{P.flowLater}</h4>
+            <dl className="ledger ledger--sheet payplan__flow">
+              {/* Tiếp từ số còn lại cuối tháng. */}
+              {(() => {
+                bal = cf.endOfMonth;
+                return later.map((f, i) => flowRow(f, i));
+              })()}
+            </dl>
           </section>
         )}
 
-        {r.leftNoSaving < 0 && buffer > 0 && <p className="payplan__note">{t(P.useBuffer, { amount: money(buffer) })}</p>}
-        {r.leftNoSaving < 0 && <p className="payplan__note">{t(P.stillShort, { amount: money(-r.leftNoSaving) })}</p>}
+        {owed.size > 0 && (
+          <section>
+            <h4>{P.flowOwed}</h4>
+            <dl className="ledger ledger--sheet">
+              {[...owed].map(([id, v]) => {
+                const promise = data.settings.promises?.[id];
+                return (
+                  <Fragment key={id}>
+                    <div className="payplan__tap" onClick={() => setEditing(editing === id ? null : id)}>
+                      <dt>
+                        {personName(data.settings, id)}
+                        <small className="payplan__hint">{promise ? (promise < today ? t(P.late, { date: dm(promise) }) : t(P.flowPromiseOn, { date: dm(promise) })) : P.flowNoPromise}</small>
+                      </dt>
+                      <dd>{money(v.amount)}</dd>
+                    </div>
+                    {editing === id && (
+                      <div className="payplan__promise">
+                        <label>
+                          <span>{P.promiseLabel}</span>
+                          <input type="date" value={promise ?? ''} onChange={(e) => setPromise(id, e.target.value)} />
+                        </label>
+                      </div>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </dl>
+            {cf.promised.length > 0 && (
+              <p className={`payplan__note ${cf.shortageIfPromised ? 'neg' : 'pos'}`}>
+                {cf.shortageIfPromised
+                  ? t(P.flowIfStill, { amount: money(cf.shortageIfPromised.amount), date: dm(cf.shortageIfPromised.date) })
+                  : short
+                    ? P.flowIfOk
+                    : P.flowIfFine}
+              </p>
+            )}
+          </section>
+        )}
 
-        <button className="btn btn--block" onClick={onCards}>
-          {L.card.enough.seeCards}
-        </button>
+        {short && buffer > 0 && <p className="payplan__note">{t(P.useBuffer, { amount: money(buffer) })}</p>}
+
+        {cf.reserves.some((r) => r.periods.length) && (
+          <button className="btn btn--block" onClick={onCards}>
+            {L.card.enough.seeCards}
+          </button>
+        )}
       </div>
     </Sheet>
   );

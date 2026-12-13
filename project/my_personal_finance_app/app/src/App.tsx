@@ -3,7 +3,7 @@ import { ChatBot } from './components/ChatBot';
 import { NewTip } from './components/WhatsNew';
 import { isLoan, nextDuePeriod, monthOf, todayISO } from './domain/calc';
 import type { Transaction } from './domain/types';
-import { useStore } from './store';
+import { downloadBackup, useStore } from './store';
 import { TxForm } from './components/TxForm';
 import { Overview } from './screens/Overview';
 import { Transactions } from './screens/Transactions';
@@ -166,6 +166,7 @@ function Main() {
       </nav>
       <ChatBot />
       <main className="main">
+        <SaveBanner />
         <header className="topbar">
           {isSub ? (
             <button className="back" onClick={() => setTab('home')}>
@@ -267,6 +268,24 @@ function Main() {
           />
         </Suspense>
       )}
+    </div>
+  );
+}
+
+/** Lưu thất bại: báo ngay, cho tải bản sao lưu để khỏi mất dữ liệu khi tải lại trang. */
+function SaveBanner() {
+  const { data, saveError } = useStore();
+  if (!saveError) return null;
+  return (
+    <div className="save-banner" role="alert">
+      <Icon name="warning" size={20} />
+      <span>
+        <b>{L.save.failed}</b>
+        <small>{L.save.failedHint}</small>
+      </span>
+      <button className="btn" onClick={() => downloadBackup(data, todayISO())}>
+        {L.save.download}
+      </button>
     </div>
   );
 }

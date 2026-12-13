@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { starterData } from '../data/starter';
-import { accountFlow, payables, receivables, spentByCategory, periodOf, spreadShare, statement, cashCheck, accountBalance, balanceAnchor, recurringDue, statementPaid } from './calc';
+import { isSettled, accountFlow, payables, receivables, spentByCategory, periodOf, spreadShare, statement, cashCheck, accountBalance, balanceAnchor, recurringDue, statementPaid } from './calc';
 
 describe('tháng chi tiêu vs kỳ sao kê thẻ', () => {
   it('quẹt thẻ 20/10 (chốt ngày 8): ngân sách tính tháng 10, sao kê thẻ tính kỳ 11', () => {
@@ -136,10 +136,12 @@ describe('tiền trả thẻ tính cho kỳ nào', () => {
     expect(statementPaid(d, '2026-11')).toBe(10_742_000);
     expect(statementPaid(d, '2026-10')).toBe(0);
   });
-  it('bấm "Đã trả thẻ" mà số trả ít hơn app tính → kỳ đó vẫn xong (trả là trả)', () => {
+  // TASK-0021 (đổi nghiệp vụ): trước đây bấm "Đã trả thẻ" là coi cả kỳ xong dù trả thiếu → báo "đã trả xong" sai.
+  it('trả 1 phần qua nút "Đã trả thẻ" → chỉ tính đúng số đã trả, kỳ CHƯA xong', () => {
     const d = setup();
     d.transactions.push({ ...pay('2026-11-20', 10_000_000), source: 'cardpay:2026-11' });
-    expect(statementPaid(d, '2026-11')).toBe(10_742_000);
+    expect(statementPaid(d, '2026-11')).toBe(10_000_000);
+    expect(isSettled(d, 'card', '2026-11')).toBe(false);
   });
   it('đánh dấu "đã trả hết" kỳ 25/10 → kỳ đó trả đủ, tiền trả 02/11 tính cho kỳ 25/11', () => {
     const d = setup();
@@ -148,11 +150,13 @@ describe('tiền trả thẻ tính cho kỳ nào', () => {
     expect(statementPaid(d, '2026-10')).toBe(8_200_000);
     expect(statementPaid(d, '2026-11')).toBe(5_000_000); // kỳ trước đã xong → trả trước cho kỳ đang chạy
   });
-  it('kỳ cũ quá hạn hơn 15 ngày mà app chưa thấy trả → coi như đã trả ngoài app', () => {
+  // TASK-0021 (đổi nghiệp vụ): trước đây kỳ quá hạn > 15 ngày bị bỏ (coi như trả ngoài app) → sót nợ quá hạn.
+  // Giờ trả cho kỳ cũ nhất còn nợ trước, như ngân hàng. Trả ngoài app thì bấm "Đã trả ngoài app".
+  it('kỳ cũ quá hạn lâu vẫn còn nợ: tiền trả vào kỳ cũ nhất trước', () => {
     const d = setup();
     d.transactions.push(pay('2026-11-20', 10_742_000));
-    expect(statementPaid(d, '2026-10')).toBe(0);
-    expect(statementPaid(d, '2026-11')).toBe(10_742_000);
+    expect(statementPaid(d, '2026-10')).toBe(8_200_000);
+    expect(statementPaid(d, '2026-11')).toBe(2_542_000);
   });
   it('app ghi thiếu sao kê tháng 10, trả 27/10 → vẫn không trừ vào kỳ 25/11', () => {
     const d = setup();

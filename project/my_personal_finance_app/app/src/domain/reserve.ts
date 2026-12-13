@@ -6,27 +6,9 @@
  * Không cộng tiền người khác còn nợ, không cộng lương chưa về: chỉ tiền đang có thật.
  */
 import { fold } from '../ai/redact';
-import {
-  accountBalance,
-  budgetReport,
-  cardSettings,
-  isSettled,
-  live,
-  monthOf,
-  periodInfo,
-  periodOf,
-  shiftPeriod,
-  statement,
-  statementPaid,
-  sum,
-} from './calc';
+import { budgetReport, cardSettings, firstCardPeriod, isSettled, live, periodInfo, periodOf, periodOwed, shiftPeriod, statement, statementPaid, sum } from './calc';
 import { splitsOf } from './split';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
-
-const addDays = (d: ISODate, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
-
-/** Kỳ quá hạn lâu hơn chừng này mà app vẫn thấy chưa trả: coi như đã trả ngoài app, không chừa nữa. */
-const STALE_DAYS = 15;
 
 export type PeriodStatus =
   /** Đang quẹt, chưa tới ngày chốt: chừa số đã quẹt tới hôm nay. */
@@ -49,6 +31,8 @@ export interface CardPeriod {
   left: number;
   /** Tiền người khác trả lại cho các khoản của kỳ này, đã "để riêng trả thẻ". */
   setAside: number;
+  /** Đã qua hạn trả mà chưa trả đủ. */
+  overdue: boolean;
 }
 
 export interface CardReserve {
@@ -76,13 +60,13 @@ export function cardReserve(data: AppData, card: Account, today: ISODate): CardR
   const cs = cardSettings(data, card.id);
   const open = periodOf(today, cs.cutoffDay);
   const periods: CardPeriod[] = [];
-  for (const p of [-3, -2, -1, 0].map((i) => shiftPeriod(open, i))) {
+  // Mọi kỳ từ lúc thẻ có giao dịch: kỳ cũ còn nợ thì vẫn chừa, quá hạn bao lâu cũng vậy (TASK-0021).
+  for (let p = firstCardPeriod(data, card.id, open); p <= open; p = shiftPeriod(p, 1)) {
     if (isSettled(data, card.id, p)) continue;
     const info = periodInfo(p, cs);
-    if (addDays(info.due, STALE_DAYS) < today) continue;
     const st = statement(data, p, card.id);
     const confirmed = card.confirmed?.[p];
-    const total = confirmed ?? st.total;
+    const total = periodOwed(data, card.id, p);
     const paid = statementPaid(data, p, card.id);
     const left = Math.max(0, total - paid);
     if (left <= 0) continue;
@@ -98,6 +82,7 @@ export function cardReserve(data: AppData, card: Account, today: ISODate): CardR
       paid,
       left,
       setAside,
+      overdue: info.due < today,
     });
   }
   const left = sum(periods.map((x) => x.left));
@@ -140,74 +125,4 @@ export function saveGoal(data: AppData, month: PeriodKey) {
   const target = sum(lines.map((l) => l.target));
   const done = sum(lines.map((l) => Math.min(l.done, l.target)));
   return { lines, cats, target, done, missing: Math.max(0, target - done), reached: target > 0 && lines.every((l) => l.done >= l.target) };
-}
-
-/* ---------- Còn tiêu được ---------- */
-
-export interface Spendable {
-  /** Tiền đang có thật trong ví + tài khoản (không tính thẻ, không tính người khác còn nợ). */
-  cash: number;
-  /** Khoản cố định còn phải chi tháng này (gửi gia đình, gym…), không tính phần để dành. */
-  fixed: number;
-  /** Tiền thẻ cần chừa (tổng còn phải trả của các thẻ). */
-  cards: number;
-  /** Để dành tháng này còn thiếu. */
-  saving: number;
-  /** Đã bỏ vào Mục tiêu trong tháng mà không trừ ví: tiền đã cất riêng, không tiêu được. */
-  setAway: number;
-  /** Tiền rảnh = cash − fixed − cards − saving − setAway. */
-  free: number;
-  /** Ngân sách ăn tiêu còn lại (undefined = chưa đặt). */
-  budgetLeft?: number;
-  /** Còn tiêu được = số nhỏ hơn giữa tiền rảnh và ngân sách còn lại. */
-  amount: number;
-  /** Số nào đang giới hạn. */
-  limitedBy: 'cash' | 'budget';
-  /** Có thẻ đã qua ngày chốt mà chưa xác nhận số sao kê. */
-  pending: Account[];
-  /** Chưa nhập số dư ví / tài khoản nào: tiền đang có lấy từ Cài đặt. */
-  fromSettings: boolean;
-  reserves: CardReserve[];
-  goal: ReturnType<typeof saveGoal>;
-}
-
-export function spendable(data: AppData, today: ISODate): Spendable {
-  const month = monthOf(today);
-  const tracked = data.accounts.filter((a) => a.kind !== 'credit' && a.balanceAdjust !== undefined);
-  const cash = tracked.length ? sum(tracked.map((a) => accountBalance(data, a.id, today))) : data.settings.cashOnHand;
-  const r = budgetReport(data, month);
-  const kind = new Map(data.categories.map((c) => [c.id, c]));
-  const saveIds = new Set(data.categories.filter(isSaveCategory).map((c) => c.id));
-  const fixed = sum(r.rows.filter((x) => kind.get(x.categoryId)?.kind === 'fixed' && !saveIds.has(x.categoryId) && x.remaining > 0).map((x) => x.remaining));
-  const reserves = cardReserves(data, today);
-  const cards = sum(reserves.map((x) => x.left));
-  const goal = saveGoal(data, month);
-  // Bỏ vào Mục tiêu (không phải tiền có từ trước) mà không có giao dịch trừ ví tương ứng: vẫn nằm trong ví nhưng đã cất riêng.
-  const deposited = sum((data.goals ?? []).flatMap((g) => g.deposits.filter((d) => !d.opening && monthOf(d.date) === month && d.date <= today).map((d) => d.amount)));
-  const savedByTx = sum(
-    live(data)
-      .filter((t) => !t.kind && saveIds.has(t.categoryId) && monthOf(t.date) === month && t.accountId && kind.get(t.categoryId))
-      .map((t) => t.myShare),
-  );
-  const setAway = Math.max(0, deposited - savedByTx);
-  const free = cash - fixed - cards - goal.missing - setAway;
-  const flex = [...r.rows, ...r.unbudgeted].filter((x) => kind.get(x.categoryId)?.kind === 'spend');
-  const limit = sum(flex.map((x) => x.limit));
-  const budgetLeft = limit > 0 ? limit - sum(flex.map((x) => x.spent)) : undefined;
-  const limitedBy = budgetLeft !== undefined && budgetLeft < free ? 'budget' : 'cash';
-  return {
-    cash,
-    fixed,
-    cards,
-    saving: goal.missing,
-    setAway,
-    free,
-    budgetLeft,
-    amount: limitedBy === 'budget' ? budgetLeft! : free,
-    limitedBy,
-    pending: reserves.filter((x) => x.unconfirmed).map((x) => x.card),
-    fromSettings: !tracked.length,
-    reserves,
-    goal,
-  };
 }

@@ -392,6 +392,42 @@ export function budgetReport(data: AppData, period: PeriodKey) {
  * (trả trễ hạn vẫn tính cho kỳ cũ). Không còn kỳ nào đã chốt mà chưa trả thì mới tính là trả trước cho kỳ đang chạy.
  */
 export function cardPayments(data: AppData, cardId: string): Map<PeriodKey, number> {
+  // Nhớ theo dữ liệu hiện tại; dữ liệu đổi (kể cả sửa tại chỗ) thì tính lại.
+  const sig = [data.transactions, data.transactions.length, data.accounts, data.settings, data.installments] as const;
+  let entry = paymentsCache.get(data);
+  if (!entry || entry.sig.some((x, i) => x !== sig[i])) paymentsCache.set(data, (entry = { sig, byCard: new Map() }));
+  const byCard = entry.byCard;
+  const hit = byCard.get(cardId);
+  if (hit) return hit;
+  const out = computeCardPayments(data, cardId);
+  byCard.set(cardId, out);
+  return out;
+}
+
+/** Dữ liệu không đổi trong một lần hiển thị: nhớ kết quả chia tiền trả thẻ theo đúng đối tượng dữ liệu. */
+const paymentsCache = new WeakMap<AppData, { sig: readonly unknown[]; byCard: Map<string, Map<PeriodKey, number>> }>();
+
+/** Kỳ đầu tiên thẻ có giao dịch / trả góp (để không bỏ sót kỳ cũ còn nợ, dù quá hạn bao lâu). */
+export function firstCardPeriod(data: AppData, cardId: string, fallback: PeriodKey): PeriodKey {
+  const cut = cardSettings(data, cardId).cutoffDay;
+  let first = fallback;
+  for (const t of data.transactions) if (t.accountId === cardId && !t.cancelled) first = periodOf(t.date, cut) < first ? periodOf(t.date, cut) : first;
+  for (const i of data.installments) if (i.accountId === cardId && i.firstPeriod < first) first = i.firstPeriod;
+  // Tối đa 3 năm về trước.
+  const floor = shiftPeriod(fallback, -36);
+  return first < floor ? floor : first;
+}
+
+/** Số phải trả của kỳ: số trên sao kê ngân hàng đã xác nhận, chưa xác nhận thì số app tính. */
+export function periodOwed(data: AppData, cardId: string, period: PeriodKey): number {
+  const confirmed = data.accounts.find((a) => a.id === cardId)?.confirmed?.[period];
+  return confirmed ?? statement(data, period, cardId).total;
+}
+
+/** Đánh dấu tay "đã trả xong" (bản cũ, hoặc "Đã trả ngoài app"). */
+const markedSettled = (data: AppData, cardId: string, period: PeriodKey) => !!data.settings.cardSettled?.includes(`${cardId}:${period}`);
+
+function computeCardPayments(data: AppData, cardId: string): Map<PeriodKey, number> {
   const out = new Map<PeriodKey, number>();
   // Tiền hoàn về sau ngày chốt mà ngân hàng trừ vào kỳ trước: tính như đã trả cho kỳ đó.
   for (const x of lateRefunds(data).values()) if (x.cardId === cardId) out.set(x.period, (out.get(x.period) ?? 0) + x.amount);
@@ -401,52 +437,58 @@ export function cardPayments(data: AppData, cardId: string): Map<PeriodKey, numb
   const cut = cs.cutoffDay;
   const owed = new Map<PeriodKey, number>();
   const left = (p: PeriodKey) => {
-    // Kỳ đã trả xong: không nhận thêm tiền trả nào.
-    if (isSettled(data, cardId, p)) return 0;
-    if (!owed.has(p)) owed.set(p, statement(data, p, cardId).total);
+    // Kỳ đánh dấu đã trả xong: không nhận thêm tiền trả nào.
+    if (markedSettled(data, cardId, p)) return 0;
+    if (!owed.has(p)) owed.set(p, periodOwed(data, cardId, p));
     return owed.get(p)! - (out.get(p) ?? 0);
   };
   const add = (p: PeriodKey, v: number) => out.set(p, (out.get(p) ?? 0) + v);
-  const plus15 = (d: ISODate) => new Date(Date.parse(d) + 15 * 86_400_000).toISOString().slice(0, 10);
+  // Kỳ đầu tiên app có dữ liệu thẻ (giao dịch / trả góp); chưa có gì thì lấy kỳ của lần trả đầu tiên.
+  const first = firstCardPeriod(data, cardId, periodOf(pays[pays.length - 1].date, cut));
   for (const t of pays) {
-    // Ghi từ nút "Ghi đã trả thẻ" của một kỳ: tính đúng cho kỳ đó.
+    let amt = t.amount;
+    // Ghi từ nút trả thẻ của một kỳ: trả cho đúng kỳ đó trước (trả 1 phần cũng chỉ tính đúng số đã trả).
     const tagged = t.source?.match(/^cardpay:(\d{4}-\d{2})$/)?.[1];
     if (tagged) {
-      add(tagged, t.amount);
-      continue;
+      const v = Math.min(amt, Math.max(0, left(tagged)));
+      add(tagged, v);
+      amt -= v;
+      if (amt <= 0) continue;
     }
-    let amt = t.amount;
     const open = periodOf(t.date, cut);
-    // Sao kê đã chốt (trước ngày trả) mà còn nợ, cũ trước. Quá hạn hơn 15 ngày thì coi như đã trả ngoài app.
-    const closed = [3, 2, 1]
-      .map((i) => shiftPeriod(open, -i))
-      .filter((p) => periodInfo(p, cs).end < t.date && plus15(periodInfo(p, cs).due) >= t.date && left(p) > 0);
-    for (const p of closed) {
+    // Giống ngân hàng: trả cho các sao kê đã chốt còn nợ, cũ nhất trước (quá hạn bao lâu cũng vậy).
+    for (let p = first; p < open && amt > 0; p = shiftPeriod(p, 1)) {
+      if (periodInfo(p, cs).end >= t.date) continue;
       const v = Math.min(amt, left(p));
+      if (v <= 0) continue;
       add(p, v);
       amt -= v;
-      if (amt <= 0) break;
     }
-    // Còn dư mà không có kỳ cũ nào còn nợ: trả trong 15 ngày sau hạn kỳ trước thì vẫn là trả cho kỳ trước
-    // (app ghi thiếu sao kê đó); muộn hơn mới coi là trả trước cho kỳ đang chạy.
+    if (amt <= 0) continue;
+    // Không còn sao kê nào nợ → trả trước cho kỳ đang quẹt. Riêng khoản trả cho sao kê từ TRƯỚC khi app có dữ liệu thẻ
+    // (kỳ trước còn sớm hơn kỳ đầu tiên app thấy, trả trong 15 ngày sau hạn): bỏ qua, để khỏi báo nợ ít hơn thật.
     const prev = shiftPeriod(open, -1);
-    const lateUntil = plus15(periodInfo(prev, cs).due);
-    // Kỳ trước chắc chắn đã xong (đánh dấu, hoặc app thấy trả đủ) → khoản này là trả trước cho kỳ đang chạy.
-    const prevDone = isSettled(data, cardId, prev) || (statement(data, prev, cardId).total > 0 && left(prev) <= 0);
-    if (!closed.length && amt > 0 && (prevDone || t.date > lateUntil)) add(open, amt);
+    const plus15 = new Date(Date.parse(periodInfo(prev, cs).due) + 15 * 86_400_000).toISOString().slice(0, 10);
+    const beforeApp = !tagged && prev < first && t.date <= plus15;
+    if (!beforeApp) add(tagged && tagged > open ? tagged : open, amt);
   }
   return out;
 }
 
-/** Kỳ thẻ đã trả xong: đã bấm "Đã trả thẻ" cho kỳ đó (trả là xong, dù số tiền lệch với app), hoặc đánh dấu (bản cũ). */
-export const isSettled = (data: AppData, cardId: string, period: PeriodKey) =>
-  !!data.settings.cardSettled?.includes(`${cardId}:${period}`) ||
-  live(data).some((t) => isTransfer(t) && t.toAccountId === cardId && t.source === `cardpay:${period}`);
+/**
+ * Kỳ thẻ đã trả xong: tiền đã trả ≥ số phải trả (sao kê đã xác nhận, không thì số app tính),
+ * hoặc đã đánh dấu tay. Trả 1 phần thì CHƯA xong.
+ */
+export const isSettled = (data: AppData, cardId: string, period: PeriodKey) => {
+  if (markedSettled(data, cardId, period)) return true;
+  const owed = periodOwed(data, cardId, period);
+  return owed > 0 && (cardPayments(data, cardId).get(period) ?? 0) >= owed;
+};
 
 /** Tiền đã trả cho kỳ `period` (một thẻ, hoặc mọi thẻ nếu không truyền). Kỳ đã đánh dấu trả hết = trả đủ. */
 export function statementPaid(data: AppData, period: PeriodKey, accountId?: string): number {
   const cards = data.accounts.filter((a) => a.kind === 'credit' && (!accountId || a.id === accountId));
-  return sum(cards.map((c) => (isSettled(data, c.id, period) ? Math.max(0, statement(data, period, c.id).total) : (cardPayments(data, c.id).get(period) ?? 0))));
+  return sum(cards.map((c) => (markedSettled(data, c.id, period) ? Math.max(0, periodOwed(data, c.id, period)) : (cardPayments(data, c.id).get(period) ?? 0))));
 }
 
 export function cashCheck(data: AppData, period: PeriodKey, today = todayISO(), accountId?: string) {

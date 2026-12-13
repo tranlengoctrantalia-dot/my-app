@@ -3,7 +3,7 @@
  * App web không có máy chủ nên: mở app là kiểm tra ngay; lúc app đóng thì nhờ service worker
  * (Periodic Background Sync — chỉ Android / Chrome đã cài app) đọc bản tóm tắt lưu trong Cache Storage.
  */
-import { buildPlan } from './domain/advice';
+import { owedIncoming } from './domain/advice';
 import { personName } from './domain/split';
 import { cardSettings, monthOf, statementPaid, budgetReport, nextDuePeriod, periodInfo, statement, todayISO } from './domain/calc';
 import { dm, money } from './domain/format';
@@ -108,9 +108,8 @@ export function pending(data: AppData, now = new Date()) {
 
   // Nhắc đòi tiền người khác nợ trước ngày cần nhận (hạn thẻ đã quẹt khoản đó / ngày hẹn), cùng mốc với nhắc trả thẻ.
   if (r.cardDays !== undefined) {
-    const plan = buildPlan(data, today);
     const per = new Map<string, { amount: number; date: string; late: boolean }>();
-    for (const i of plan.incoming) {
+    for (const i of owedIncoming(data, today)) {
       const cur = per.get(i.person);
       per.set(i.person, cur ? { ...cur, amount: cur.amount + i.amount, date: i.date < cur.date ? i.date : cur.date } : { amount: i.amount, date: i.date, late: i.late });
     }

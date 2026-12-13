@@ -564,6 +564,28 @@ export const L = {
     stillShort: 'Thiếu {amount}: rút tiết kiệm cũ, bớt khoản cố định, hoặc trả thẻ tối thiểu (lãi ~2–3%/tháng).',
     useBuffer: 'Dùng tiền đệm (đang có {amount}) trước khi đụng tiết kiệm.',
     promiseLabel: 'Hẹn trả ngày',
+    // Dòng tiền theo ngày (TASK-0021)
+    flowTitle: 'Dòng tiền',
+    flowInfo: 'Đi từng ngày: tiền đang có, trừ nợ thẻ đúng hạn (quá hạn tính hôm nay), cố định, để dành; cộng lương đúng ngày. Tiền người khác còn nợ không tính, kể cả đã hẹn.',
+    flowShort: 'Thiếu {amount} ngày {date}',
+    flowOk: 'Đủ tiền cho các khoản sắp tới',
+    flowWorst: 'Chưa có tiền vào thì thiếu dồn tới {amount}',
+    flowEnd: 'Dự kiến cuối tháng {amount}',
+    flowStart: 'Đang có ({date})',
+    flowSalary: 'Lương',
+    flowCard: 'Trả thẻ {card}',
+    flowCardOverdue: 'Trả thẻ {card} · quá hạn {date}',
+    flowSaving: 'Để dành · {name}',
+    flowPromise: '{name} trả (đã hẹn)',
+    flowFlex: 'Ăn tiêu theo ngân sách ({days} ngày)',
+    flowEndLine: 'Còn lại {date}',
+    flowLater: 'Sau cuối tháng',
+    flowOwed: 'Người khác còn nợ · không tính',
+    flowPromiseOn: 'hẹn {date} ✎',
+    flowNoPromise: 'chưa hẹn ✎',
+    flowIfStill: 'Nếu mọi người trả đúng hẹn: vẫn thiếu {amount} ngày {date}',
+    flowIfOk: 'Nếu mọi người trả đúng hẹn: đủ tiền',
+    flowIfFine: 'Mọi người trả đúng hẹn thì càng dư',
   },
   card: {
     paidLine: 'Đã trả',
@@ -1803,9 +1825,28 @@ export const L = {
     totalIn: 'Sẽ nhận',
   },
 
+  /* ============ LƯU DỮ LIỆU (TASK-0021) ============ */
+  save: {
+    failed: 'Chưa lưu được trên máy',
+    failedHint: 'Tải lại trang sẽ mất phần vừa nhập. Tải bản sao lưu ngay.',
+    download: 'Tải sao lưu',
+    lastSaved: 'Lưu trên máy lần cuối: {time}',
+  },
+
   /* ============ CÒN TIÊU ĐƯỢC · THẺ CẦN CHỪA · ĐỂ DÀNH (TASK-0019) ============ */
   reserve: {
     // Ô lớn ở Tổng quan
+    today: 'Có thể chi hôm nay',
+    daysLeft: 'Còn {n} ngày',
+    inBudget: 'Trong ngân sách',
+    overBudget: 'Vượt ngân sách {amount}',
+    noBudget: 'Chưa đặt ngân sách',
+    noRoom: 'Hết tiền rảnh',
+    monthRoom: 'Còn tiêu được cả tháng',
+    todayLine: 'Hôm nay ({n} ngày còn lại)',
+    overdue: 'Quá hạn',
+    paidOutside: 'Đã trả ngoài app',
+    paidOutsideConfirm: 'Kỳ này đã trả đủ ở ngân hàng (phần còn lại app không ghi)? App sẽ coi như xong.',
     pending: 'Chưa chốt',
     pendingHint: 'Xác nhận sao kê {cards} →',
     short: 'Thiếu {amount}',
@@ -1819,7 +1860,7 @@ export const L = {
     setAway: 'Đã cất vào Mục tiêu',
     free: 'Tiền rảnh',
     budgetLeft: 'Ngân sách ăn tiêu còn',
-    result: 'Còn tiêu được',
+    result: 'Còn tiêu được cả tháng',
     byCash: 'Lấy số nhỏ hơn: tiền rảnh',
     byBudget: 'Lấy số nhỏ hơn: ngân sách',
     info: 'Chỉ tính tiền đang có thật trong ví và tài khoản. Tiền người khác còn nợ và lương chưa về không tính. Ngân sách còn nhiều mà tiền rảnh ít thì lấy tiền rảnh.',
@@ -1879,6 +1920,10 @@ export const L = {
     gotIt: 'Hiểu rồi',
     releases: [
       {
+        date: '2026-12-13',
+        items: ['Có thể chi hôm nay', 'Báo trước ngày thiếu tiền', 'Trả thẻ 1 phần tính đúng', 'Nợ thẻ quá hạn không bị sót', 'Báo khi chưa lưu được'],
+      },
+      {
         date: '2026-12-11',
         items: ['Còn tiêu được tính theo tiền thật', 'Tiền thẻ cần chừa từng thẻ', 'Để riêng tiền trả thẻ', 'Để dành tháng: chỉ đạt khi đã chuyển', 'Chia tiền: xem nợ theo tháng'],
       },
@@ -1916,6 +1961,7 @@ export const L = {
       bot: { title: 'Mới: Robot trợ lý tiền', text: 'Hỏi gì về tiền cũng được.' },
       receiptGroup: { title: 'Mới: 1 lần chuyển = 1 dòng', text: 'Chạm để xem lần chuyển này trả cho những khoản nào.' },
       cancel: { title: 'Mới: Đã huỷ', text: 'Đơn bị huỷ thì bật: giữ lại để xem nhưng không tính tiền.' },
+      paidOutside: { title: 'Mới: Đã trả ngoài app', text: 'Kỳ quá hạn mà bạn đã trả ở ngân hàng: bấm đây để app coi như xong.' },
       owedMonths: { title: 'Mới: Xem theo tháng', text: 'Chạm để chọn tháng, xem khoản nào của tháng đó còn nợ.' },
       keepForCard: { title: 'Mới: Để riêng trả thẻ', text: 'Bạn trả lại tiền quẹt thẻ: giữ riêng để trả thẻ, khác với Đã nhận.' },
       reserveRows: { title: 'Mới: Thẻ cần chừa · Để dành', text: 'Chạm để xem từng thẻ, hoặc đánh dấu đã chuyển để dành.' },

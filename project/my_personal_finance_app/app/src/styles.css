@@ -4080,3 +4080,69 @@ body:has(.pick-bar) .bot {
   pointer-events: none;
   color: var(--muted);
 }
+
+/* TASK-0021: Dòng tiền theo ngày */
+.payplan__flow dd {
+  display: grid;
+  justify-items: end;
+}
+.payplan__bal {
+  font-size: 12px;
+}
+.payplan__neg dt {
+  color: var(--neg);
+}
+.tip--danger {
+  border-color: var(--neg);
+  background: color-mix(in srgb, var(--neg) 12%, transparent);
+  color: var(--text);
+  text-align: left;
+}
+.tip--danger > span {
+  display: grid;
+  gap: 2px;
+}
+.tip--danger b {
+  color: var(--neg);
+}
+.tip--danger small {
+  color: var(--muted);
+}
+.tip--danger svg:first-child {
+  color: var(--neg);
+}
+.tag--danger {
+  color: var(--neg);
+  background: color-mix(in srgb, var(--neg) 15%, transparent);
+}
+
+/* TASK-0021: lưu thất bại */
+.save-banner {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--neg) 18%, var(--surface));
+  border: 1px solid var(--neg);
+}
+.save-banner > svg {
+  color: var(--neg);
+  flex: none;
+}
+.save-banner > span {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+}
+.save-banner small {
+  color: var(--muted);
+}
+.save-at {
+  font-size: 13px;
+  margin: 0 0 8px;
+}

@@ -2,7 +2,7 @@
  * Hỏi đáp về tiền: app tự tính sẵn các con số (không gửi từng giao dịch) rồi nhờ AI tư vấn.
  * AI chỉ tư vấn, không sửa dữ liệu.
  */
-import { buildPlan, check } from '../domain/advice';
+import { cashflow } from '../domain/cashflow';
 import { accountBalance, budgetReport, installmentActive, installmentMine, monthOf, payables, receivables, shiftPeriod } from '../domain/calc';
 import { personName } from '../domain/split';
 import { repaidTwice } from '../domain/match';
@@ -36,29 +36,20 @@ export function moneyContext(data: AppData, today: ISODate): string {
     lines.push(`- ${a.name} (${a.kind === 'credit' ? 'thẻ tín dụng, số âm = đang nợ thẻ' : 'tiền có'}): ${vnd(b)}`);
   }
 
-  const plan = buildPlan(data, today);
-  const r = check(plan, plan.flexPerDay);
-  lines.push('', `## Khả năng thanh toán tới ${dm(plan.monthEnd)} (app đã tính)`);
-  lines.push(`- Tiền trong ví: ${vnd(plan.cash)}`);
-  if (plan.salary) lines.push(`- Lương sắp nhận ${dm(plan.salary.date)}: ${vnd(plan.salary.amount)}`);
-  // Gom theo người + ngày hẹn cho gọn.
-  const inc = new Map<string, { person: string; date: ISODate; amount: number; late: boolean }>();
-  for (const i of plan.incoming) {
-    const k = `${i.person}|${i.date}|${i.late}`;
-    const cur = inc.get(k) ?? { person: i.person, date: i.date, amount: 0, late: i.late };
-    cur.amount += i.amount;
-    inc.set(k, cur);
-  }
-  for (const i of inc.values())
-    lines.push(`- ${who(i.person)} còn nợ ${vnd(i.amount)}, hẹn ${dm(i.date)}${i.late ? ' (đã trễ hẹn, KHÔNG tính vào tiền có)' : i.date > plan.monthEnd ? ' (sau cuối tháng, không tính)' : ''}`);
-  lines.push(`- Tổng tiền có: ${vnd(r.have)}`);
-  for (const f of plan.fixed) lines.push(`- Khoản cố định còn phải chi: ${cat(f.categoryId)} ${vnd(f.amount)}${f.saving ? ' (tiết kiệm, hoãn được)' : ''}`);
-  for (const c of plan.cards) lines.push(`- Trả thẻ ${c.name} hạn ${dm(c.due)}: ${vnd(c.amount)}`);
-  lines.push(`- Ăn tiêu theo ngân sách: ${vnd(plan.flexPerDay)}/ngày × ${plan.days} ngày = ${vnd(r.spend)}`);
-  lines.push(`- Tổng phải trả: ${vnd(r.pay)}`);
-  lines.push(`- KẾT QUẢ: ${r.left >= 0 ? 'Dư' : 'Thiếu'} ${vnd(Math.abs(r.left))}; nếu hoãn tiết kiệm (${vnd(r.savings)}) thì ${r.leftNoSaving >= 0 ? 'dư' : 'thiếu'} ${vnd(Math.abs(r.leftNoSaving))}`);
-  lines.push(`- Ăn tiêu tối đa mỗi ngày để vẫn đủ: ${vnd(r.maxPerDay)} (hoãn tiết kiệm: ${vnd(r.maxPerDayNoSaving)})`);
-  if (r.dip) lines.push(`- Lưu ý: đúng hạn thẻ ${r.dip.card} ${dm(r.dip.date)} sẽ hụt ${vnd(r.dip.amount)} vì tiền người khác trả tới sau ngày đó`);
+  // Một bộ tính tiền chung với màn hình (domain/cashflow.ts): trợ lý nói đúng số app đang hiện.
+  const cf = cashflow(data, today);
+  lines.push('', `## Dòng tiền tới ${dm(cf.monthEnd)} (app đã tính, KHÔNG tự tính lại)`);
+  lines.push(`- Tiền đang có thật (ví + tài khoản): ${vnd(cf.cash)}`);
+  lines.push(`- Chừa: cố định còn phải chi ${vnd(cf.fixed)}; nợ thẻ ${vnd(cf.cards)}${cf.overdue ? ` (quá hạn ${vnd(cf.overdue)})` : ''}; để dành còn thiếu ${vnd(cf.saving)}${cf.setAway ? `; đã cất vào mục tiêu ${vnd(cf.setAway)}` : ''}`);
+  lines.push(`- Tiền rảnh: ${vnd(cf.free)}${cf.budgetLeft !== undefined ? `; ngân sách ăn tiêu còn ${vnd(cf.budgetLeft)}` : ''}`);
+  lines.push(`- Còn tiêu được cả tháng: ${vnd(cf.amount)}; có thể chi hôm nay: ${vnd(cf.perDay)} (còn ${cf.daysLeft} ngày)${cf.pending.length ? `; thẻ ${cf.pending.map((a) => a.name).join(', ')} chưa xác nhận sao kê` : ''}`);
+  lines.push('- Quy tắc: lương chưa về, tiền người khác còn nợ (kể cả đã hẹn), hạn mức thẻ KHÔNG tính vào tiền tiêu được.');
+  for (const f of cf.flows)
+    lines.push(`- ${dm(f.date)}: ${f.out ? 'trả' : 'nhận'} ${f.kind === 'salary' ? 'lương' : f.kind === 'card' ? `thẻ ${f.label}${f.overdue ? ` (QUÁ HẠN từ ${dm(f.due!)})` : ''}` : f.label} ${vnd(f.amount)}`);
+  if (cf.shortage) lines.push(`- CẢNH BÁO: thiếu ${vnd(cf.shortage.amount)} ngày ${dm(cf.shortage.date)} (do ${cf.shortage.cause.kind === 'card' ? `trả thẻ ${cf.shortage.cause.label}` : cf.shortage.cause.label})`);
+  for (const p of cf.promised) lines.push(`- Kịch bản: ${who(p.person!)} hẹn trả ${vnd(p.amount)} ngày ${dm(p.date)} (chỉ là kịch bản, không tính)`);
+  if (cf.promised.length) lines.push(`- Nếu mọi người trả đúng hẹn: ${cf.shortageIfPromised ? `vẫn thiếu ${vnd(cf.shortageIfPromised.amount)} ngày ${dm(cf.shortageIfPromised.date)}` : 'hết thiếu'}`);
+  lines.push(`- Dự kiến cuối tháng: ${vnd(cf.endOfMonth)} (đã cộng lương đúng ngày, trừ ngân sách ăn tiêu còn lại)`);
 
   const rep = budgetReport(data, month);
   const kind = (id: string) => data.categories.find((c) => c.id === id)?.kind;

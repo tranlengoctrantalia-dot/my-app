@@ -9,7 +9,6 @@ import {
   netWorth,
   payables,
   monthOf,
-  monthRange,
   receivables,
   shiftPeriod,
   todayISO,
@@ -26,9 +25,9 @@ import type { Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
 import { WalletSheet } from '../components/Wallets';
 import { Sheet } from '../components/ui';
-import { PayPlanSheet } from '../components/PayPlan';
-import { buildPlan } from '../domain/advice';
-import { spendable } from '../domain/reserve';
+import { PayPlanSheet, flowName } from '../components/PayPlan';
+import { owedIncoming } from '../domain/advice';
+import { cashflow } from '../domain/cashflow';
 import { ReserveRows, SpendSheet } from '../components/Reserve';
 import { Art, CatBadge, Icon, type IconName } from '../components/icons';
 import type { Tab } from '../App';
@@ -38,7 +37,6 @@ import { L } from '../labels';
 import { t as tr, Rich } from '../i18n';
 
 const H = L.home;
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
 /** Số chạy từ 0 lên khi mở màn hình (tắt nếu máy bật "giảm chuyển động"). */
 function useCountUp(value: number, ms = 700) {
@@ -233,18 +231,14 @@ export function Overview({
   const spent = flex.reduce((a, r) => a + r.spent, 0);
   const earned = incomeIn(data, period);
   // TASK-0019: còn tiêu được = min(tiền rảnh thật, ngân sách ăn tiêu còn).
-  const sp = spendable(data, today);
+  const sp = cashflow(data, today);
   const [spendOpen, setSpendOpen] = useState(false);
   const pending = sp.pending.length > 0;
-  const hero = useCountUp(Math.abs(sp.amount));
-  // Số ngày còn lại trong tháng, tính cả hôm nay.
-  const daysInMonthLeft = daysBetween(today, monthRange(period).end) + 1;
+  const hero = useCountUp(sp.perDay);
 
   const hasCard = data.accounts.some((a) => a.kind === 'credit');
-  // Khả năng thanh toán tháng này nếu không tiêu thêm.
-  const payPlan = buildPlan(data, today);
   // Người cần đòi sớm nhất (tiền người khác trả lại trong tháng này).
-  const nextOwed = payPlan.incoming.filter((i) => i.date <= payPlan.monthEnd).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const nextOwed = owedIncoming(data, today).filter((i) => i.date <= sp.monthEnd).sort((a, b) => a.date.localeCompare(b.date))[0];
 
   const rec = receivables(data);
   const owe = payables(data);
@@ -309,10 +303,8 @@ export function Overview({
       <button className="hero2" onClick={() => setSpendOpen(true)}>
         <span className="hero2__text">
           <small>{greeting()}</small>
-          <span className="hero2__label">{H.heroLeft}</span>
-          <b className={`hero2__amount${!pending && sp.amount < 0 ? ' neg' : ''}`}>
-            {pending ? L.reserve.pending : sp.amount < 0 ? tr(L.reserve.short, { amount: money(hero) }) : money(hero)}
-          </b>
+          <span className="hero2__label">{L.reserve.today}</span>
+          <b className="hero2__amount">{pending ? L.reserve.pending : money(hero)}</b>
           <span className="hero2__stats">
             <span>
               {H.spent} <b>{money(spent)}</b>
@@ -322,13 +314,33 @@ export function Overview({
             </span>
           </span>
           {pending && <span className="hero2__hint">{tr(L.reserve.pendingHint, { cards: sp.pending.map((a) => a.name.replace(/^thẻ\s+/i, '')).join(', ') })}</span>}
-          {/* "Còn 4tr" đầu tháng không phải dư: chia ra mỗi ngày cho rõ. */}
-          {!pending && sp.amount > 0 && daysInMonthLeft > 0 && (
-            <span className="hero2__hint">{tr(H.heroPerDay, { amount: money(Math.floor(sp.amount / daysInMonthLeft / 1000) * 1000), n: daysInMonthLeft })}</span>
+          {!pending && (
+            <span className="hero2__hint">
+              {tr(L.reserve.daysLeft, { n: sp.daysLeft })} ·{' '}
+              {sp.budgetLeft === undefined
+                ? L.reserve.noBudget
+                : sp.budgetLeft < 0
+                  ? tr(L.reserve.overBudget, { amount: money(-sp.budgetLeft) })
+                  : sp.amount <= 0
+                    ? L.reserve.noRoom
+                    : L.reserve.inBudget}
+            </span>
           )}
         </span>
         {limit > 0 && <Ring pct={spent / limit} />}
       </button>
+
+      {/* Sắp thiếu tiền: ưu tiên báo ngay dưới số chính. */}
+      {sp.shortage && (
+        <button className="tip tip--danger" onClick={() => setEnoughOpen(true)}>
+          <Icon name="warning" size={22} />
+          <span>
+            <b>{tr(L.plan.flowShort, { amount: money(sp.shortage.amount), date: dm(sp.shortage.date) })}</b>
+            <small>{flowName(sp.shortage.cause, data.settings)}</small>
+          </span>
+          <Icon name="right" size={18} />
+        </button>
+      )}
 
       {/* Tiền thẻ cần chừa + Để dành tháng: luôn hiện, không tắt được. */}
       <ReserveRows sp={sp} hasCard={hasCard} onCards={() => go('card')} />
@@ -459,14 +471,10 @@ export function Overview({
           onClose={() => setSpendOpen(false)}
           onBudget={() => go('budget')}
           onCards={() => go('card')}
-          onPlan={
-            hasCard
-              ? () => {
-                  setSpendOpen(false);
-                  setEnoughOpen(true);
-                }
-              : undefined
-          }
+          onPlan={() => {
+            setSpendOpen(false);
+            setEnoughOpen(true);
+          }}
         />
       )}
       {enoughOpen && <PayPlanSheet onClose={() => setEnoughOpen(false)} onCards={() => go('card')} />}
