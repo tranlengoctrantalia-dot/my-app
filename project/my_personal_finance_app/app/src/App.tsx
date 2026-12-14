@@ -3,7 +3,8 @@ import { ChatSheet, aiReady } from './components/ChatBot';
 import { isLoan, nextDuePeriod, monthOf, todayISO } from './domain/calc';
 import type { Transaction } from './domain/types';
 import { downloadBackup, useStore } from './store';
-import { TxForm } from './components/TxForm';
+import { TxForm, type SavedInfo } from './components/TxForm';
+import { CanBuySheet, type BuyFill } from './components/CanBuy';
 import { Overview } from './screens/Overview';
 import { Transactions } from './screens/Transactions';
 import { CardStatement } from './screens/CardStatement';
@@ -118,6 +119,23 @@ function Main() {
   const [newLoan, setNewLoan] = useState(false);
   const [payCard, setPayCard] = useState<{ amount: number; cardId: string; period: string } | null>(null);
   const [incomeFill, setIncomeFill] = useState<{ amount: number; merchant: string; categoryId?: string } | null>(null);
+  const [buying, setBuying] = useState(false);
+  const [buyFill, setBuyFill] = useState<BuyFill | null>(null);
+  // Ghi nhanh: lưu xong hiện "Đã lưu · Hoàn tác · Ghi tiếp" vài giây.
+  const [saved, setSaved] = useState<SavedInfo | null>(null);
+  useEffect(() => {
+    if (!saved) return;
+    const id = setTimeout(() => setSaved(null), 6000);
+    return () => clearTimeout(id);
+  }, [saved]);
+  const undoSaved = () => {
+    if (!saved) return;
+    if (saved.recurringId) dispatch({ type: 'deleteRecurring', id: saved.recurringId });
+    if (saved.instId) dispatch({ type: 'deleteInstallment', id: saved.instId });
+    if (saved.instCategoryId) dispatch({ type: 'deleteCategory', id: saved.instCategoryId });
+    if (saved.txId) dispatch({ type: 'deleteTx', id: saved.txId });
+    setSaved(null);
+  };
   const [importing, setImporting] = useState(false);
   const [settingsSection, setSettingsSection] = useState<Section>();
   // Màn phụ mở từ trang Tôi thì nút quay lại về Tôi; còn lại về Hôm nay.
@@ -205,6 +223,7 @@ function Main() {
             onTransfer={() => setForm('transfer')}
             onAdd={() => setForm('new')}
             onIncome={setIncomeFill}
+            onCanBuy={() => setBuying(true)}
             onPay={(amount, cardId, period) => setPayCard({ amount, cardId, period })}
             remindToday={dailyDue(data)}
           />
@@ -252,6 +271,7 @@ function Main() {
         <TxForm
           tx={form === 'new' || form === 'transfer' || form === 'income' ? undefined : form}
           initialKind={form === 'transfer' ? 'transfer' : form === 'income' ? 'income' : undefined}
+          onSaved={setSaved}
           onClose={() => setForm(null)}
           onLoan={() => {
             setForm(null);
@@ -266,7 +286,34 @@ function Main() {
       {instCard && <TxForm initialInstallment={instCard} onClose={() => setInstCard(null)} />}
       {loan && <LoanForm tx={loan} onClose={() => setLoan(null)} />}
       {newLoan && <LoanForm onClose={() => setNewLoan(false)} />}
-      {incomeFill && <TxForm initialKind="income" fill={incomeFill} onClose={() => setIncomeFill(null)} />}
+      {incomeFill && <TxForm initialKind="income" fill={incomeFill} onSaved={setSaved} onClose={() => setIncomeFill(null)} />}
+      {buying && (
+        <CanBuySheet
+          onClose={() => setBuying(false)}
+          onRecord={(f) => {
+            setBuying(false);
+            setBuyFill(f);
+          }}
+        />
+      )}
+      {buyFill && <TxForm fill={buyFill} onSaved={setSaved} onClose={() => setBuyFill(null)} />}
+      {saved && (
+        <div className="toast" role="status">
+          <span>{saved.label}</span>
+          <button className="link" onClick={undoSaved}>
+            {L.quick.undo}
+          </button>
+          <button
+            className="link"
+            onClick={() => {
+              setSaved(null);
+              setForm('new');
+            }}
+          >
+            {L.quick.again}
+          </button>
+        </div>
+      )}
       {payCard && (
         <TxForm
           initialKind="transfer"

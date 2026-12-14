@@ -4,7 +4,9 @@
  * Các ô cũ (Tài sản, Nợ, Mục tiêu, Lịch, Xu hướng) chuyển sang Kế hoạch / Tôi.
  */
 import { useEffect, useRef, useState } from 'react';
-import { budgetReport, monthOf, salaryCategoryIds, salaryState, shiftPeriod, todayISO, txInPeriod, type SalaryState } from '../domain/calc';
+import { budgetReport, monthOf, salaryCategoryIds, salaryState, shiftPeriod, todayISO, txInPeriod, type SalaryNote, type SalaryState } from '../domain/calc';
+import { owedIncoming } from '../domain/advice';
+import { MoneyInput } from '../components/ui';
 import { oddTransactions, type Odd } from '../domain/insights';
 import { RecapSheet } from '../components/Recap';
 import { dm, money, moneyShort, periodLabel } from '../domain/format';
@@ -80,6 +82,7 @@ export function Overview({
   onAdd,
   onIncome,
   onPay,
+  onCanBuy,
   remindToday,
 }: {
   go: (t: Tab) => void;
@@ -88,12 +91,14 @@ export function Overview({
   onTransfer: () => void;
   onAdd: () => void;
   onIncome: (fill: { amount: number; merchant: string; categoryId?: string }) => void;
+  onCanBuy: () => void;
   onPay: (amount: number, cardId: string, period: PeriodKey) => void;
   remindToday: boolean;
 }) {
   const { data, dispatch } = useStore();
   const { category } = useLookups();
   const [salaryOpen, setSalaryOpen] = useState(false);
+  const [balanceOpen, setBalanceOpen] = useState(false);
   const [paying, setPaying] = useState<CardReserve | null>(null);
   const [wallet, setWallet] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
@@ -126,9 +131,9 @@ export function Overview({
   const rest = top ? todos.slice(1) : todos;
   const shownTodos = allTodo ? rest : rest.slice(0, 3);
   const sal = salaryState(data, today);
-  const salaryCheck = (v: 'pending' | 'inBalance' | 'none' | undefined) => {
+  const salaryCheck = (v: SalaryNote | undefined) => {
     const next = { ...(data.settings.salaryCheck ?? {}) };
-    if (v) next[period] = v;
+    if (v && (v.status || v.actual !== undefined)) next[period] = v;
     else delete next[period];
     dispatch({ type: 'settings', patch: { salaryCheck: next } });
   };
@@ -173,6 +178,12 @@ export function Overview({
           </span>
           <b className="today-hero__amount">{money(hero)}</b>
         </button>
+        {sp.amount <= 0 && (
+          <button className="today-hero__balance" onClick={() => setBalanceOpen(true)}>
+            {T.balance}
+            <Icon name="right" size={16} />
+          </button>
+        )}
         <div className="today-hero__two">
           <button onClick={() => setWallet(true)}>
             <small>{T.cash}</small>
@@ -181,10 +192,20 @@ export function Overview({
           <button onClick={() => setEomOpen(true)}>
             <small>{T.eom}</small>
             <b>{money(sp.endOfMonth)}</b>
-            {sal.status === 'unconfirmed' && <span className="today-hero__tag">{L.today.salary.tagNoSalary}</span>}
+            {(sal.status === 'unconfirmed' || sal.status === 'pendingUnknown') && <span className="today-hero__tag">{L.today.salary.tagNoSalary}</span>}
           </button>
         </div>
       </section>
+
+      <div className="today-acts">
+        <button className="btn btn--primary" onClick={onAdd}>
+          <Icon name="plus" size={18} />
+          {T.quickAdd}
+        </button>
+        <button className="btn" onClick={onCanBuy}>
+          {T.canBuy}
+        </button>
+      </div>
 
       {top && <ul className="todo todo--top">{todoRow(top, -1)}</ul>}
 
@@ -281,16 +302,29 @@ export function Overview({
       {salaryOpen && (
         <SalarySheet
           sal={sal}
-          onRecord={() => {
+          onRecord={(actual) => {
             setSalaryOpen(false);
+            salaryCheck(actual !== undefined ? { actual } : undefined);
             const salaryCat = [...salaryCategoryIds(data)][0];
-            onIncome({ amount: Math.max(0, sal.expected - sal.got), merchant: tr(L.today.salary.merchant, { m: monthNo(period) }), categoryId: salaryCat });
+            onIncome({ amount: Math.max(0, (actual ?? sal.expected) - sal.got), merchant: tr(L.today.salary.merchant, { m: monthNo(period) }), categoryId: salaryCat });
           }}
           onPick={(v) => {
             salaryCheck(v);
             setSalaryOpen(false);
           }}
           onClose={() => setSalaryOpen(false)}
+        />
+      )}
+      {balanceOpen && (
+        <BalanceSheet
+          sal={sal}
+          onClose={() => setBalanceOpen(false)}
+          go={(x) => {
+            setBalanceOpen(false);
+            if (x === 'salary') setSalaryOpen(true);
+            else if (x === 'plan') setPlanOpen(true);
+            else go(x);
+          }}
         />
       )}
       {paying && (
@@ -362,11 +396,20 @@ function TodoRow({ x, onTap, onPay }: { x: Todo; onTap: () => void; onPay: (x: E
       title = tr(D.short, { amount: money(x.shortage.amount), date: dm(x.shortage.date) });
       sub = flowName(x.shortage.cause, data.settings);
       break;
-    case 'salary':
-      title = tr(D.salary, { m: Number(x.date.slice(5, 7)) });
+    case 'salary': {
+      const m = Number(x.date.slice(5, 7));
+      title =
+        x.state === 'unknown'
+          ? tr(D.salaryUnknown, { m })
+          : x.state === 'late'
+            ? tr(D.salaryLate, { m })
+            : x.got > 0
+              ? tr(D.salaryPart, { m, got: money(x.got) })
+              : tr(D.salary, { m });
       sub = tr(D.salarySub, { amount: money(x.amount), date: dm(x.date) });
       act = D.check;
       break;
+    }
     case 'statement':
       title = D.statement;
       sub = x.cards.map(cardName).join(' · ');
@@ -406,10 +449,18 @@ function TodoRow({ x, onTap, onPay }: { x: Todo; onTap: () => void; onPay: (x: E
   );
 }
 
-/** Hỏi lương khi đã qua ngày lương: chọn 1 trong 4, tránh cộng lương hai lần vào số dư đã cập nhật. */
-function SalarySheet({ sal, onRecord, onPick, onClose }: { sal: SalaryState; onRecord: () => void; onPick: (v: 'pending' | 'inBalance' | 'none' | undefined) => void; onClose: () => void }) {
+/**
+ * Hỏi lương khi đã qua ngày lương mà chưa ghi đủ: sửa lương thực tế tháng này, rồi chọn 1 trong 4.
+ * "Chưa nhận" thì chọn ngày dự kiến hoặc "Chưa rõ ngày" (không tự giả định ngày nào). Tránh cộng lương hai lần.
+ */
+function SalarySheet({ sal, onRecord, onPick, onClose }: { sal: SalaryState; onRecord: (actual?: number) => void; onPick: (v: SalaryNote | undefined) => void; onClose: () => void }) {
   const S = L.today.salary;
-  const left = Math.max(0, sal.expected - sal.got);
+  const [actual, setActual] = useState(sal.expected);
+  const [asking, setAsking] = useState(sal.status === 'pending' || sal.status === 'pendingUnknown');
+  const [when, setWhen] = useState(sal.note?.date ?? '');
+  const today = todayISO();
+  const changed = actual !== sal.expected || sal.note?.actual !== undefined ? actual : undefined;
+  const rest = Math.max(0, actual - sal.got);
   const opt = (label: string, sub: string, run: () => void, on = false) => (
     <li>
       <button className="row-btn" aria-pressed={on} onClick={run}>
@@ -421,20 +472,104 @@ function SalarySheet({ sal, onRecord, onPick, onClose }: { sal: SalaryState; onR
       </button>
     </li>
   );
+  const pick = (status: SalaryNote['status'], date?: string) => onPick({ status, date: date || undefined, actual: changed });
   return (
     <Sheet title={tr(S.title, { m: Number(sal.date.slice(5, 7)) })} info={S.info} onClose={onClose}>
-      <p className="muted">{tr(S.expected, { amount: money(sal.expected), date: dm(sal.date) })}</p>
-      <ul className="plain-list salary-opts">
-        {opt(S.record, tr(S.recordSub, { amount: money(left) }), onRecord)}
-        {opt(S.inBalance, S.inBalanceSub, () => onPick('inBalance'), sal.status === 'inBalance')}
-        {opt(S.pending, tr(S.pendingSub, { amount: money(left) }), () => onPick('pending'), sal.status === 'pending')}
-        {opt(S.none, S.noneSub, () => onPick('none'), sal.status === 'none')}
+      <div className="form">
+        <p className="muted">
+          {tr(S.expected, { amount: money(sal.expected), date: dm(sal.date) })}
+          {sal.got > 0 && (
+            <>
+              <br />
+              {tr(S.got, { got: money(sal.got), rest: money(rest) })}
+            </>
+          )}
+        </p>
+        <label className="field">
+          <span>
+            {S.actual}
+            <Info>{S.actualInfo}</Info>
+          </span>
+          <MoneyInput value={actual} onChange={setActual} />
+        </label>
+        <ul className="plain-list salary-opts">
+          {opt(S.record, tr(S.recordSub, { amount: money(rest) }), () => onRecord(changed))}
+          {opt(S.inBalance, S.inBalanceSub, () => pick('inBalance'), sal.status === 'inBalance')}
+          {opt(
+            sal.got > 0 ? S.restPending : S.pending,
+            sal.status === 'pending' && sal.note?.date ? tr(S.pendingOn, { date: dm(sal.note.date) }) : sal.status === 'pendingUnknown' ? S.pendingUnknown : S.pendingSub,
+            () => setAsking(!asking),
+            sal.status === 'pending' || sal.status === 'pendingUnknown',
+          )}
+          {asking && (
+            <li className="salary-when">
+              <label className="field">
+                <span>{S.when}</span>
+                <input type="date" value={when} min={today} onChange={(e) => setWhen(e.target.value)} />
+              </label>
+              <div className="salary-when__btns">
+                <button className="btn btn--primary" disabled={!when || when < today} onClick={() => pick('pending', when)}>
+                  {S.whenSave}
+                </button>
+                <button className="btn" onClick={() => pick('pending')}>
+                  {S.whenUnknown}
+                </button>
+              </div>
+            </li>
+          )}
+          {sal.got > 0
+            ? opt(S.noMore, tr(S.noMoreSub, { amount: money(sal.got) }), () => onPick({ actual: sal.got }))
+            : opt(S.none, S.noneSub, () => pick('none'), sal.status === 'none')}
+        </ul>
+        {sal.note && (
+          <button className="link" onClick={() => onPick(undefined)}>
+            {S.reset}
+          </button>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Khi Có thể chi hôm nay = 0: vì sao, và những việc giúp cân lại (không tự làm gì). */
+function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => void; go: (x: 'salary' | 'plan' | 'split' | 'budget' | 'card') => void }) {
+  const { data } = useStore();
+  const C = L.balance;
+  const today = todayISO();
+  const sp = cashflow(data, today);
+  const owed = owedIncoming(data, today).reduce((a, x) => a + x.amount, 0);
+  const pendingRefund = data.transactions.filter((x) => !x.cancelled && x.refund?.status === 'pending').reduce((a, x) => a + (x.refund?.amount ?? 0), 0);
+  const items: { key: string; title: string; sub: string; run?: () => void; tone?: string }[] = [];
+  if (sp.shortage)
+    items.push({ key: 'short', title: tr(C.whyShort, { amount: money(sp.shortage.amount), date: dm(sp.shortage.date), cause: flowName(sp.shortage.cause, data.settings) }), sub: C.planSub, run: () => go('plan'), tone: 'risk' });
+  else items.push({ key: 'why', title: sp.limitedBy === 'budget' ? C.whyBudget : C.whyCash, sub: '' });
+  if (sal.status === 'unconfirmed' || sal.status === 'pendingUnknown')
+    items.push({ key: 'salary', title: tr(C.salary, { m: Number(sal.date.slice(5, 7)) }), sub: tr(C.salarySub, { amount: money(sal.rest) }), run: () => go('salary') });
+  if (owed > 0) items.push({ key: 'owed', title: tr(C.owed, { amount: money(owed) }), sub: C.owedSub, run: () => go('split') });
+  if (sp.saving > 0) items.push({ key: 'saving', title: C.saving, sub: tr(C.savingSub, { amount: money(sp.saving) }), run: () => go('budget') });
+  if (pendingRefund > 0) items.push({ key: 'refund', title: tr(C.refund, { amount: money(pendingRefund) }), sub: C.refundSub, run: () => go('card') });
+  // Dòng thiếu tiền ở đầu đã mở Kế hoạch trả; không thiếu thì gợi ý xem lại ngân sách.
+  if (!sp.shortage) items.push({ key: 'budget', title: C.budget, sub: C.budgetSub, run: () => go('budget') });
+  return (
+    <Sheet title={C.title} info={C.info} onClose={onClose}>
+      <ul className="todo balance-list">
+        {items.map((x) => (
+          <li key={x.key} className={`todo__row todo__row--${x.tone ?? (x.run ? 'warn' : 'info')}`}>
+            <button className="todo__main" onClick={x.run} disabled={!x.run}>
+              <span className="todo__dot" />
+              <span className="todo__text">
+                <b>{x.title}</b>
+                {x.sub && <small>{x.sub}</small>}
+              </span>
+            </button>
+            {x.run && (
+              <button className="todo__act" onClick={x.run}>
+                <Icon name="right" size={16} />
+              </button>
+            )}
+          </li>
+        ))}
       </ul>
-      {(sal.status === 'inBalance' || sal.status === 'pending' || sal.status === 'none') && (
-        <button className="link" onClick={() => onPick(undefined)}>
-          {S.reset}
-        </button>
-      )}
     </Sheet>
   );
 }
@@ -442,9 +577,20 @@ function SalarySheet({ sal, onRecord, onPick, onClose }: { sal: SalaryState; onR
 /** Chạm "Dự kiến cuối tháng": từng phần cộng / trừ, tổng = số trên trang chủ. */
 function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endOfMonthParts>; sal: SalaryState; onSalary: () => void; onClose: () => void }) {
   const S = T.eomSheet;
-  const asked = sal.status === 'unconfirmed' || sal.status === 'pending' || sal.status === 'inBalance' || sal.status === 'none';
+  const SS = L.today.salary;
+  const asked = sal.status === 'unconfirmed' || sal.status === 'pending' || sal.status === 'pendingUnknown' || sal.status === 'inBalance' || sal.status === 'none' || !!sal.note;
   const state =
-    sal.status === 'unconfirmed' ? L.today.salary.unconfirmed : sal.status === 'pending' ? L.today.salary.pending : sal.status === 'inBalance' ? L.today.salary.inBalance : L.today.salary.none;
+    sal.status === 'unconfirmed'
+      ? SS.unconfirmed
+      : sal.status === 'pending'
+        ? tr(SS.pendingOn, { date: dm(sal.flowDate) })
+        : sal.status === 'pendingUnknown'
+          ? SS.pendingUnknown
+          : sal.status === 'inBalance'
+            ? SS.inBalance
+            : sal.status === 'none'
+              ? SS.none
+              : money(sal.got);
   const row = (label: string, amount: number, sign: 1 | -1, info?: string) =>
     amount !== 0 && (
       <div className="eom__row">
@@ -477,11 +623,11 @@ function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endO
           <dd className={`num ${eom.total < 0 ? 'neg' : ''}`}>{money(eom.total)}</dd>
         </div>
       </dl>
-      {sal.status === 'unconfirmed' && (
+      {(sal.status === 'unconfirmed' || sal.status === 'pendingUnknown') && (
         <dl className="ledger eom eom--if">
           <div className="eom__row">
-            <dt>{tr(S.salaryIf, { amount: money(sal.expected - sal.got) })}</dt>
-            <dd className={`num ${eom.total + sal.expected - sal.got < 0 ? 'neg' : ''}`}>{money(eom.total + sal.expected - sal.got)}</dd>
+            <dt>{tr(S.salaryIf, { amount: money(sal.rest) })}</dt>
+            <dd className={`num ${eom.total + sal.rest < 0 ? 'neg' : ''}`}>{money(eom.total + sal.rest)}</dd>
           </div>
         </dl>
       )}

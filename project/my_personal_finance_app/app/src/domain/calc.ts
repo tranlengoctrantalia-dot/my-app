@@ -631,44 +631,57 @@ export function salaryIn(data: AppData, period: PeriodKey) {
   return sum(txInPeriod(data, period).filter((t) => isIncome(t) && ids.has(t.categoryId)).map((t) => t.amount));
 }
 
-/** Người dùng xác nhận lương tháng này sau ngày lương: chưa về / đã nằm trong số dư / tháng này không có. */
-export type SalaryCheck = 'pending' | 'inBalance' | 'none';
+/**
+ * Người dùng xác nhận lương của một tháng: `status` (chưa về / đã nằm trong số dư / không có),
+ * `date` ngày dự kiến về khi chưa về (không có = chưa rõ ngày), `actual` lương thực tế tháng đó (khác số ở Ngân sách).
+ */
+export interface SalaryNote {
+  status?: 'pending' | 'inBalance' | 'none';
+  date?: ISODate;
+  actual?: number;
+}
 
 export interface SalaryState {
   /** Ngày lương của tháng. */
   date: ISODate;
-  /** Lương đặt ở Ngân sách. */
+  /** Lương tháng này: lương thực tế đã xác nhận, không có thì lấy số đặt ở Ngân sách. */
   expected: number;
   /** Lương đã ghi (danh mục lương). */
   got: number;
-  /** Phần còn chờ về; > 0 chỉ khi `upcoming` / `pending`. */
+  /** Phần chưa về = expected − got. */
+  rest: number;
+  /** Phần cộng vào dự báo; > 0 chỉ khi `upcoming` / `pending` (đã có ngày). */
   left: number;
-  /** Ngày dự báo tiền về (upcoming: ngày lương; pending: ngày mai, tối đa cuối tháng). */
+  /** Ngày dự báo tiền về (upcoming: ngày lương; pending: ngày người dùng chọn). */
   flowDate: ISODate;
-  status: 'noBudget' | 'upcoming' | 'received' | 'unconfirmed' | SalaryCheck;
+  /** Ngày hẹn đã qua mà lương chưa về (status quay lại `unconfirmed`). */
+  late?: boolean;
+  note?: SalaryNote;
+  status: 'noBudget' | 'upcoming' | 'received' | 'unconfirmed' | 'pending' | 'pendingUnknown' | 'inBalance' | 'none';
 }
 
 /**
- * Lương tháng này: chưa tới ngày → chờ về; đã ghi ≥ nửa → đã nhận; quá ngày chưa ghi → hỏi người dùng
- * (`settings.salaryCheck`). Chỉ `upcoming` / `pending` được cộng vào dự báo, tránh cộng hai lần khi lương đã nằm trong số dư.
+ * Lương tháng này. Không tự đoán: ghi đủ (≥ lương thực tế) mới là đã nhận; ghi thiếu hay chưa ghi sau ngày lương → hỏi.
+ * Chỉ `upcoming` / `pending` có ngày được cộng vào dự báo, tránh cộng hai lần khi lương đã nằm trong số dư.
  */
 export function salaryState(data: AppData, today: ISODate): SalaryState {
   const month = monthOf(today);
-  const expected = budgetReport(data, month).income;
+  const note = data.settings.salaryCheck?.[month];
+  const expected = note?.actual ?? budgetReport(data, month).income;
   const date = periodInfo(month, data.settings).salary;
   const got = salaryIn(data, month);
   const rest = Math.max(0, expected - got);
-  const base = { date, expected, got, left: 0, flowDate: date };
+  const base = { date, expected, got, rest, left: 0, flowDate: date, note };
   if (expected <= 0) return { ...base, status: 'noBudget' };
-  if (date > today) return { ...base, left: rest, status: rest > 0 ? 'upcoming' : 'received' };
-  if (got >= expected / 2) return { ...base, status: 'received' };
-  const check = data.settings.salaryCheck?.[month];
-  if (check === 'pending') {
-    const next = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
-    const end = monthRange(month).end;
-    return { ...base, left: rest, flowDate: next > end ? today : next, status: 'pending' };
+  if (rest === 0) return { ...base, status: 'received' };
+  if (note?.status === 'inBalance' || note?.status === 'none') return { ...base, status: note.status };
+  if (note?.status === 'pending') {
+    if (!note.date) return { ...base, status: 'pendingUnknown' };
+    if (note.date >= today) return { ...base, left: rest, flowDate: note.date, status: 'pending' };
+    return { ...base, late: true, status: 'unconfirmed' };
   }
-  return { ...base, status: check ?? 'unconfirmed' };
+  if (date > today) return { ...base, left: rest, status: 'upcoming' };
+  return { ...base, status: 'unconfirmed' };
 }
 
 export const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

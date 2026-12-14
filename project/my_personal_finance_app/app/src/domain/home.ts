@@ -41,12 +41,14 @@ export function endOfMonthParts(sp: Cashflow): EndOfMonth {
 }
 
 /**
- * Đã qua ngày lương mà lương (chỉ danh mục lương) ghi chưa tới nửa số đặt ở Ngân sách, và người dùng chưa xác nhận
- * → hỏi "Bạn đã nhận lương chưa?". Không tự cộng vào dự báo. `amount` = lương đặt − lương đã ghi.
+ * Lương cần người dùng để ý: qua ngày lương mà chưa ghi đủ (hỏi), ngày hẹn đã qua (hỏi lại), hoặc chưa rõ ngày về (nhắc nhẹ).
+ * Không tự cộng vào dự báo. `amount` = phần chưa về.
  */
-export function salaryMissing(data: AppData, today: ISODate): { date: ISODate; amount: number } | undefined {
+export function salaryMissing(data: AppData, today: ISODate): { date: ISODate; amount: number; got: number; state: 'ask' | 'late' | 'unknown' } | undefined {
   const s = salaryState(data, today);
-  return s.status === 'unconfirmed' ? { date: s.date, amount: s.expected - s.got } : undefined;
+  if (s.status === 'unconfirmed') return { date: s.date, amount: s.rest, got: s.got, state: s.late ? 'late' : 'ask' };
+  if (s.status === 'pendingUnknown') return { date: s.date, amount: s.rest, got: s.got, state: 'unknown' };
+  return undefined;
 }
 
 export type Todo =
@@ -56,7 +58,7 @@ export type Todo =
    */
   | { kind: 'overdue'; card: Account; amount: number; period: PeriodKey; due: ISODate; periods: number; reserve: CardReserve; short?: number }
   | { kind: 'short'; shortage: Shortage }
-  | { kind: 'salary'; date: ISODate; amount: number }
+  | { kind: 'salary'; date: ISODate; amount: number; got: number; state: 'ask' | 'late' | 'unknown' }
   | { kind: 'statement'; cards: Account[] }
   | { kind: 'late'; person: string; amount: number; date: ISODate }
   | { kind: 'saving'; shortage: Shortage }
@@ -66,7 +68,11 @@ export type Todo =
 
 /** Đỏ = rủi ro (thiếu tiền nghĩa vụ), cam = cần để ý, trung tính = nhắc. */
 export const todoTone = (t: Todo): 'risk' | 'warn' | 'info' =>
-  t.kind === 'overdue' || t.kind === 'short' ? 'risk' : t.kind === 'remind' || t.kind === 'recap' || t.kind === 'odd' ? 'info' : 'warn';
+  t.kind === 'overdue' || t.kind === 'short'
+    ? 'risk'
+    : t.kind === 'remind' || t.kind === 'recap' || t.kind === 'odd' || (t.kind === 'salary' && t.state === 'unknown')
+      ? 'info'
+      : 'warn';
 
 /** Việc cần xử lý, gấp nhất trước. Cảnh báo thiếu tiền gắn vào dòng thẻ quá hạn nếu cùng một nghĩa vụ. */
 export function todoList(data: AppData, sp: Cashflow, today: ISODate, extra: { remind?: boolean; recap?: PeriodKey; odd?: number } = {}): Todo[] {

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { starterData } from '../data/starter';
 import { cashflow } from './cashflow';
-import { endOfMonthParts, salaryMissing, todoList } from './home';
+import { endOfMonthParts, salaryMissing, todoList, todoTone } from './home';
 import type { AppData, Transaction } from './types';
 
 const TODAY = '2026-12-13';
@@ -106,7 +106,7 @@ describe('Cần xử lý: gộp cảnh báo trùng', () => {
 describe('Lương đã tới ngày mà chưa ghi', () => {
   it('qua ngày lương, chưa có thu → nhắc; không tự cộng vào dự báo', () => {
     const d = base(1_000_000, 20_000_000, 7);
-    expect(salaryMissing(d, TODAY)).toEqual({ date: '2026-12-07', amount: 20_000_000 });
+    expect(salaryMissing(d, TODAY)).toEqual({ date: '2026-12-07', amount: 20_000_000, got: 0, state: 'ask' });
     expect(endOfMonthParts(cashflow(d, TODAY)).income).toBe(0);
     expect(todoList(d, cashflow(d, TODAY), TODAY).some((x) => x.kind === 'salary')).toBe(true);
   });
@@ -128,12 +128,12 @@ describe('Review 1c94c6a — lương chỉ tính danh mục lương, không cộ
   it('thu nhập khác 131.720đ không làm giảm lương dự kiến', () => {
     const d = base(1_000_000, 21_000_000, 7);
     d.transactions = [inc('o', 131_720, 'other-in')];
-    expect(salaryMissing(d, TODAY)).toEqual({ date: '2026-12-07', amount: 21_000_000 });
+    expect(salaryMissing(d, TODAY)).toMatchObject({ date: '2026-12-07', amount: 21_000_000, got: 0 });
   });
   it('thu nhập khác 11 triệu, chưa nhận lương → vẫn hỏi lương', () => {
     const d = base(1_000_000, 21_000_000, 7);
     d.transactions = [inc('o', 11_000_000, 'other-in'), inc('b', 2_000_000, 'bonus'), inc('g', 500_000, 'gift-in')];
-    expect(salaryMissing(d, TODAY)).toEqual({ date: '2026-12-07', amount: 21_000_000 });
+    expect(salaryMissing(d, TODAY)).toMatchObject({ date: '2026-12-07', amount: 21_000_000, got: 0 });
   });
   it('chưa tới ngày lương: thu khác không trừ vào lương chờ về', () => {
     const d = base(1_000_000, 21_000_000, 25);
@@ -148,35 +148,51 @@ describe('Review 1c94c6a — lương chỉ tính danh mục lương, không cộ
   });
   it('xác nhận "Đã nằm trong số dư" → hết hỏi, không cộng lương vào dự báo', () => {
     const d = base(1_000_000, 21_000_000, 7);
-    d.settings = { ...d.settings, salaryCheck: { '2026-12': 'inBalance' } };
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { status: 'inBalance' } } };
     const sp = cashflow(d, TODAY);
     expect(salaryMissing(d, TODAY)).toBeUndefined();
     expect(sp.salary).toBeUndefined();
     expect(endOfMonthParts(sp).income).toBe(0);
     expect(todoList(d, sp, TODAY).some((x) => x.kind === 'salary')).toBe(false);
   });
-  it('xác nhận "Chưa nhận" → cộng lương còn chờ vào ngày mai, hết hỏi', () => {
+  it('"Chưa nhận" + chọn ngày 20/12 → cộng lương đúng ngày đó, hết hỏi', () => {
     const d = base(1_000_000, 21_000_000, 7);
-    d.settings = { ...d.settings, salaryCheck: { '2026-12': 'pending' } };
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { status: 'pending', date: '2026-12-20' } } };
     const sp = cashflow(d, TODAY);
-    expect(sp.salary).toEqual({ date: '2026-12-14', amount: 21_000_000 });
+    expect(sp.salary).toEqual({ date: '2026-12-20', amount: 21_000_000 });
     expect(endOfMonthParts(sp).income).toBe(21_000_000);
     expect(salaryMissing(d, TODAY)).toBeUndefined();
   });
+  it('"Chưa nhận" + chưa rõ ngày → không tự giả định ngày mai, không cộng; nhắc nhẹ (xám)', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { status: 'pending' } } };
+    const sp = cashflow(d, TODAY);
+    expect(sp.salary).toBeUndefined();
+    expect(endOfMonthParts(sp).income).toBe(0);
+    expect(salaryMissing(d, TODAY)).toMatchObject({ amount: 21_000_000, state: 'unknown' });
+    const todo = todoList(d, sp, TODAY).find((x) => x.kind === 'salary');
+    expect(todo && todoTone(todo)).toBe('info');
+  });
+  it('ngày hẹn đã qua mà lương chưa về → hỏi lại', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { status: 'pending', date: '2026-12-10' } } };
+    expect(cashflow(d, TODAY).salary).toBeUndefined();
+    expect(salaryMissing(d, TODAY)).toMatchObject({ state: 'late', amount: 21_000_000 });
+  });
   it('xác nhận "Không có lương" → không hỏi, không cộng', () => {
     const d = base(1_000_000, 21_000_000, 7);
-    d.settings = { ...d.settings, salaryCheck: { '2026-12': 'none' } };
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { status: 'none' } } };
     expect(salaryMissing(d, TODAY)).toBeUndefined();
     expect(cashflow(d, TODAY).salary).toBeUndefined();
   });
   it('xác nhận tháng trước không áp cho tháng này', () => {
     const d = base(1_000_000, 21_000_000, 7);
-    d.settings = { ...d.settings, salaryCheck: { '2026-11': 'inBalance' } };
+    d.settings = { ...d.settings, salaryCheck: { '2026-11': { status: 'inBalance' } } };
     expect(salaryMissing(d, TODAY)).toBeDefined();
   });
   it('"Chưa nhận" rồi ghi lương → coi như đã nhận, không cộng thêm lần nữa', () => {
     const d = base(1_000_000, 21_000_000, 7);
-    d.settings = { ...d.settings, salaryCheck: { '2026-12': 'pending' } };
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { status: 'pending', date: '2026-12-20' } } };
     d.transactions = [inc('l', 21_000_000, 'salary', '2026-12-13')];
     expect(cashflow(d, TODAY).salary).toBeUndefined();
   });
@@ -191,5 +207,31 @@ describe('Review 1c94c6a — nhiều kỳ quá hạn cùng thẻ', () => {
     expect(od).toHaveLength(1);
     expect(od[0]).toMatchObject({ amount: 300_000, periods: 2, period: '2026-10' });
     if (od[0].kind === 'overdue') expect(od[0].reserve.periods.filter((p) => p.overdue).map((p) => p.left)).toEqual([100_000, 200_000]);
+  });
+});
+
+describe('Lương nhận một phần, lương thực tế (bỏ ngưỡng 50%)', () => {
+  const inc = (id: string, amount: number, date = '2026-12-07') => tx(id, date, amount, { kind: 'income', categoryId: 'salary', accountId: 'bank' });
+  it('đã ghi 15/21 triệu (quá nửa) → vẫn hỏi phần còn 6 triệu, không tự coi là đủ', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.transactions = [inc('l', 15_000_000)];
+    expect(salaryMissing(d, TODAY)).toEqual({ date: '2026-12-07', amount: 6_000_000, got: 15_000_000, state: 'ask' });
+  });
+  it('xác nhận lương thực tế tháng này 15 triệu → đã nhận đủ, hết hỏi', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.transactions = [inc('l', 15_000_000)];
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { actual: 15_000_000 } } };
+    expect(salaryMissing(d, TODAY)).toBeUndefined();
+  });
+  it('phần còn lại chưa về, hẹn 20/12 → chỉ cộng 6 triệu còn thiếu vào dự báo', () => {
+    const d = base(1_000_000, 21_000_000, 7);
+    d.transactions = [inc('l', 15_000_000)];
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { status: 'pending', date: '2026-12-20' } } };
+    expect(cashflow(d, TODAY).salary).toEqual({ date: '2026-12-20', amount: 6_000_000 });
+  });
+  it('lương thực tế cao hơn ngân sách (23 triệu), chưa tới ngày → dự báo cộng 23 triệu', () => {
+    const d = base(1_000_000, 21_000_000, 25);
+    d.settings = { ...d.settings, salaryCheck: { '2026-12': { actual: 23_000_000 } } };
+    expect(cashflow(d, TODAY).salary).toEqual({ date: '2026-12-25', amount: 23_000_000 });
   });
 });

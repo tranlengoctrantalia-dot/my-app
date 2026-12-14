@@ -16,6 +16,7 @@ import { L } from '../labels';
 import { fold } from '../ai/redact';
 import { CARD_PAY, INSTALLMENT, installmentMatch } from '../domain/insights';
 import { Rich, t } from '../i18n';
+import { AmountDisplay, Keypad } from './Keypad';
 import { budgetImpact, budgetRoom } from '../domain/coach';
 
 const T = L.txForm;
@@ -24,12 +25,21 @@ const formTour: TourStep[] = [
   { target: '.sheet .amount-xl', ...T.tour.amount },
   { target: '.sheet .cat-grid', ...T.tour.category },
   { target: '.sheet .tx-pair', ...T.tour.dateAccount },
-  { target: '.sheet .split-row', ...T.tour.split },
   { target: '.sheet .ai-btn', ...T.tour.ai },
   { target: '.sheet button[type="submit"]', ...T.tour.save },
 ];
 
 export type Kind = 'expense' | 'income' | 'refund' | 'transfer';
+const Q = L.quick;
+
+/** Sau khi lưu ở Ghi nhanh: đủ để hoàn tác (xoá khoản / trả góp / định kỳ vừa tạo) và báo ngân sách còn lại. */
+export interface SavedInfo {
+  txId?: string;
+  instId?: string;
+  instCategoryId?: string;
+  recurringId?: string;
+  label: string;
+}
 
 /** Nhãn nhỏ phía trên từng phần của form, kèm nút phụ bên phải (nếu có). */
 function Section({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
@@ -72,9 +82,12 @@ export function TxForm({
   initialKind,
   initialInstallment,
   fill,
+  onSaved,
 }: {
-  /** Điền sẵn khi mở từ nút "Ghi đã trả thẻ". */
-  fill?: { amount: number; merchant: string; toAccountId?: string; source?: string; categoryId?: string };
+  /** Điền sẵn: nút "Ghi đã trả thẻ" (toAccountId, source), lương (categoryId), "Mua được không" (accountId, myShare, months). */
+  fill?: { amount: number; merchant: string; toAccountId?: string; source?: string; categoryId?: string; accountId?: string; myShare?: number; months?: number };
+  /** Ghi nhanh: lưu xong báo lên để hiện "Đã lưu · Hoàn tác". */
+  onSaved?: (info: SavedInfo) => void;
   /** Mở bảng cho vay / đi vay thay cho bảng này. */
   onLoan?: () => void;
   tx?: Transaction;
@@ -91,6 +104,14 @@ export function TxForm({
   const { data, dispatch } = useStore();
   const people = peopleOf(data.settings);
   const today = todayISO();
+  // Ghi nhanh: khoản mới (không phải sửa, không phải khoản AI đọc). Bàn phím số trong app, chi tiết gập lại.
+  const quick = !tx && !draft;
+  const [pad, setPad] = useState(quick && !fill?.amount);
+  const [system, setSystem] = useState(!quick || !isTouch);
+  const [otherOpen, setOtherOpen] = useState(false);
+  const [allCats, setAllCats] = useState(false);
+  const fillSplit = !!fill && fill.myShare !== undefined && fill.myShare < fill.amount;
+  const [more, setMore] = useState(!quick || !!fill?.months || fillSplit);
   const [kind, setKind] = useState<Kind>(
     tx?.kind === 'income' ? 'income' : tx?.kind === 'transfer' ? 'transfer' : tx && tx.amount < 0 ? 'refund' : (initialKind ?? 'expense'),
   );
@@ -118,6 +139,7 @@ export function TxForm({
   const [accountId, setAccountId] = useState(
     tx?.accountId ??
       initialInstallment ??
+      fill?.accountId ??
       (initialKind === 'transfer'
         ? // Trả thẻ / chuyển: lấy từ tài khoản ngân hàng, không có thì ví (không lấy chính thẻ được trả).
           (data.accounts.find((a) => a.kind === 'bank') ?? data.accounts.find((a) => a.kind !== 'credit' && a.id !== fill?.toAccountId))
@@ -136,8 +158,8 @@ export function TxForm({
   const canRepeat = !tx && !draft && (kind === 'expense' || income);
   // Cách chia + chia với những ai (nhiều người được).
   const initSplit = tx ? inferSplit(tx, data.settings) : undefined;
-  const [mode, setModeState] = useState<string>(initSplit?.mode ?? 'me');
-  const [modeTouched, setModeTouched] = useState(false);
+  const [mode, setModeState] = useState<string>(initSplit?.mode ?? (fillSplit ? CUSTOM : 'me'));
+  const [modeTouched, setModeTouched] = useState(fillSplit);
   // Mặc định: nhóm người của lần chia gần nhất.
   const lastShared = [...data.transactions].filter((x) => splitsOf(x).length).sort((a, b) => b.date.localeCompare(a.date))[0];
   const [chosen, setChosenState] = useState<string[]>(
@@ -150,7 +172,10 @@ export function TxForm({
   };
   const [cancelled, setCancelled] = useState(!!tx?.cancelled);
   const [refunding, setRefunding] = useState(false);
-  const [customAmounts, setCustomAmounts] = useState<Record<string, number>>(initSplit?.amounts ?? {});
+  // Từ "Mua được không" có phần mình chịu: phần còn lại ghi cho người đầu tiên đang chọn (sửa được).
+  const [customAmounts, setCustomAmounts] = useState<Record<string, number>>(
+    initSplit?.amounts ?? (fillSplit && chosen[0] ? { [chosen[0]]: fill!.amount - fill!.myShare! } : {}),
+  );
   const [newPerson, setNewPerson] = useState<string | null>(null);
   const setMode = (m: string) => {
     // Chuyển sang "Tự nhập": điền sẵn số đang chia để chỉ cần sửa người nào khác.
@@ -178,10 +203,10 @@ export function TxForm({
   const splitOn = !plain && mode !== 'me' && (mode === CUSTOM || (preset?.other ?? 0) > 0);
   // Trả góp: công tắc luôn hiện với khoản chi; không quẹt thẻ thì mờ đi kèm lý do. Có chia tiền vẫn được (giữ phần người khác nợ).
   const isCard = data.accounts.find((a) => a.id === accountId)?.kind === 'credit';
-  const canInst = kind === 'expense' && !draft && !fill && (!tx || (!tx.kind && !tx.installmentId));
+  const canInst = kind === 'expense' && !draft && (!fill || (!fill.toAccountId && !fill.source)) && (!tx || (!tx.kind && !tx.installmentId));
   const instBlock = !isCard ? T.instNeedCard : undefined;
-  const [instOn, setInstOn] = useState(!!initialInstallment);
-  const [term, setTerm] = useState(0);
+  const [instOn, setInstOn] = useState(!!initialInstallment || !!fill?.months);
+  const [term, setTerm] = useState(fill?.months ?? 0);
   const [fee, setFee] = useState(0);
   const inst = canInst && !instBlock && instOn;
   const instMonthly = installmentPayment(amount, term);
@@ -282,8 +307,15 @@ export function TxForm({
     if (shared) dispatch({ type: 'upsertTx', tx: { ...base, installmentId: id } });
     else if (tx) dispatch({ type: 'deleteTx', id: tx.id });
     rememberAccount(accountId);
+    if (quick && onSaved) onSaved({ instId: id, instCategoryId: newCat.id, txId: shared ? base.id : undefined, label: t(Q.saved, { amount: money(amount) }) });
     onClose();
   }
+
+  /** Câu báo sau khi lưu: ngân sách danh mục còn bao nhiêu (nếu có). */
+  const savedLabel = () =>
+    effect?.catLeft !== undefined && effect.catLeft >= 0
+      ? t(Q.savedLeft, { cat: cats.find((c) => c.id === categoryId)?.name ?? '', amount: money(effect.catLeft) })
+      : t(Q.saved, { amount: money(amount) });
 
   function save() {
     if (!valid) return;
@@ -305,6 +337,7 @@ export function TxForm({
       };
       if (onSave) onSave(next);
       else dispatch({ type: 'upsertTx', tx: next });
+      if (quick && onSaved && !onSave) onSaved({ txId: next.id, label: t(Q.saved, { amount: money(amount) }) });
       onClose();
       return;
     }
@@ -362,8 +395,23 @@ export function TxForm({
       });
       dispatch({ type: 'postRecurring', today: todayISO() });
     }
+    if (quick && onSaved && !onSave) onSaved({ txId: next.id, recurringId, label: savedLabel() });
     onClose();
   }
+
+  // Ghi nhanh: 7 danh mục hay dùng + "Thêm" (đang chọn mục ở sau thì vẫn hiện mục đó).
+  const top7 = cats.slice(0, 7);
+  const picked = cats.find((c) => c.id === categoryId);
+  const shownCats = !quick || allCats ? cats : picked && !top7.includes(picked) ? [...cats.slice(0, 6), picked] : top7;
+  // Phần chi tiết đang gập: tóm tắt cái đang bật để không bị chia tiền / trả góp "ngầm".
+  const moreSummary = [
+    needsPerson && chosen.length ? `${mode === CUSTOM || !preset ? T.splitCustom : presetLabel(preset, oneName)} · ${chosen.map(nameOf).join(', ')}` : '',
+    inst && term ? `${T.instLabel} ${term}` : '',
+    merchant.trim(),
+    repeat ? T.repeatLabel : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   // Giải thích ngắn cho lựa chọn chia tiền đang chọn.
   const splitHint = () => {
@@ -376,6 +424,55 @@ export function TxForm({
     return t(T.hintMulti, { mine: money(myShare), others });
   };
 
+  const keypadOpen = quick && pad && !system;
+  const submitBtn = (
+          <button type="submit" form="tx-form" className="btn btn--primary btn--block" disabled={!valid}>
+            {valid
+              ? quick && effect?.catLeft !== undefined
+                ? t(effect.catLeft < 0 ? Q.saveOver : Q.saveLeft, { cat: cats.find((c) => c.id === categoryId)?.name ?? '', amount: money(Math.abs(effect.catLeft)) })
+                : T.save
+              : amount > 0 ? (transfer ? T.sameAccount : !cats.some((c) => c.id === categoryId) ? T.pickCategory : inst ? T.pickTerm : T.needPerson) : T.enterAmount}
+          </button>
+  );
+
+  const banners = (
+    <>
+          {looksLikeCardPay && (
+        <div className="banner banner--stack">
+          <span>
+            <Rich text={T.cardPayWarn} />
+          </span>
+          <button type="button" className="btn btn--primary" onClick={toCardTransfer}>
+            {T.cardPaySwitch}
+          </button>
+        </div>
+      )}
+      {dup && (
+        <div className="banner banner--stack">
+          <span>{t(T.dupInst, { name: dup.name })}</span>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => {
+              if (tx) dispatch({ type: 'deleteTx', id: tx.id });
+              onClose();
+            }}
+          >
+            {T.dupInstDrop}
+          </button>
+        </div>
+      )}
+      {looksInst && (
+        <div className="banner banner--stack">
+          <span>{T.looksInst}</span>
+          <button type="button" className="btn btn--primary" onClick={() => setInstOn(true)}>
+            {T.looksInstOn}
+          </button>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <Sheet
       title={tx ? T.titleEdit : transfer ? T.titleTransfer : income ? T.titleIncome : refund ? T.titleRefund : T.titleExpense}
@@ -383,6 +480,7 @@ export function TxForm({
       onClose={onClose}
     >
       <form
+        id="tx-form"
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
@@ -390,20 +488,35 @@ export function TxForm({
         }}
       >
         <div className="form-top">
-          <div className="segmented">
-            <button type="button" aria-pressed={kind === 'expense'} onClick={() => switchKind('expense')}>
-              {T.kindExpense}
-            </button>
-            <button type="button" aria-pressed={income} onClick={() => switchKind('income')}>
-              {T.kindIncome}
-            </button>
-            <button type="button" aria-pressed={refund} onClick={() => switchKind('refund')}>
-              {T.kindRefund}
-            </button>
-            <button type="button" aria-pressed={transfer} onClick={() => switchKind('transfer')}>
-              {T.kindTransfer}
-            </button>
-          </div>
+          {quick ? (
+            <div className="segmented">
+              <button type="button" aria-pressed={kind === 'expense'} onClick={() => (switchKind('expense'), setOtherOpen(false))}>
+                {T.kindExpense}
+              </button>
+              <button type="button" aria-pressed={income} onClick={() => (switchKind('income'), setOtherOpen(false))}>
+                {T.kindIncome}
+              </button>
+              <button type="button" aria-pressed={refund || transfer || otherOpen} onClick={() => setOtherOpen(!otherOpen)}>
+                {refund ? T.kindRefund : transfer ? T.kindTransfer : Q.other}
+                <Icon name="right" size={14} className="seg-caret" />
+              </button>
+            </div>
+          ) : (
+            <div className="segmented">
+              <button type="button" aria-pressed={kind === 'expense'} onClick={() => switchKind('expense')}>
+                {T.kindExpense}
+              </button>
+              <button type="button" aria-pressed={income} onClick={() => switchKind('income')}>
+                {T.kindIncome}
+              </button>
+              <button type="button" aria-pressed={refund} onClick={() => switchKind('refund')}>
+                {T.kindRefund}
+              </button>
+              <button type="button" aria-pressed={transfer} onClick={() => switchKind('transfer')}>
+                {T.kindTransfer}
+              </button>
+            </div>
+          )}
           {!tx && onImport && (
             <button type="button" className="ai-btn" onClick={onImport} aria-label={T.aiScan}>
               <Icon name="scan" size={18} />
@@ -411,17 +524,36 @@ export function TxForm({
             </button>
           )}
         </div>
-        {transfer && !tx && onLoan && (
+        {quick && otherOpen && (
+          <div className="chips">
+            <button type="button" className="chip" aria-pressed={refund} onClick={() => (switchKind('refund'), setOtherOpen(false))}>
+              {T.kindRefund}
+            </button>
+            <button type="button" className="chip" aria-pressed={transfer} onClick={() => (switchKind('transfer'), setOtherOpen(false))}>
+              {T.kindTransfer}
+            </button>
+            {onLoan && (
+              <button type="button" className="chip" onClick={onLoan}>
+                {Q.loan}
+              </button>
+            )}
+          </div>
+        )}
+        {transfer && !tx && onLoan && !quick && (
           <button type="button" className="link" onClick={onLoan}>
             {L.loan.fromTransfer}
           </button>
         )}
 
-        <div className={`amount-xl ${plain ? 'amount-xl--refund' : ''}`}>
-          <MoneyInput value={amount} onChange={setAmount} autoFocus={!tx && !isTouch} placeholder={T.amountPlaceholder} aria-label={T.amountAria} />
-        </div>
+        {quick ? (
+          <AmountDisplay value={amount} onChange={setAmount} system={system} onTap={() => setPad(true)} className={plain ? 'amount-xl--refund' : ''} autoFocus={!isTouch} />
+        ) : (
+          <div className={`amount-xl ${plain ? 'amount-xl--refund' : ''}`}>
+            <MoneyInput value={amount} onChange={setAmount} autoFocus={!tx && !isTouch} placeholder={T.amountPlaceholder} aria-label={T.amountAria} />
+          </div>
+        )}
 
-        {effect && (effect.catLeft !== undefined || effect.flexLeft !== undefined) && (
+        {effect && (effect.catLeft !== undefined || effect.flexLeft !== undefined) && (!quick || effectNeg) && (
           <p className={`hint advice-hint ${effectNeg ? 'neg' : ''}`}>
             {[
               effect.catLeft !== undefined &&
@@ -435,7 +567,7 @@ export function TxForm({
         )}
 
         {/* Ngày + ví ngay dưới số tiền: chỗ hay chọn nhầm nhất, phải thấy liền. */}
-        <div className="tx-pair">
+        <div className={`tx-pair ${quick ? 'tx-pair--quick' : ''}`}>
           <Section label={T.dateLabel}>
             <label className="opt opt--field">
               <Icon name="calendar" size={16} />
@@ -462,7 +594,7 @@ export function TxForm({
           </Section>
         </div>
 
-        {canInst && (
+        {more && canInst && (
           <label className={`switch-row ${instBlock ? 'switch-row--off' : ''}`} data-tour="convert">
             <span>
               {tx ? T.instConvert : T.instLabel}
@@ -471,7 +603,7 @@ export function TxForm({
             <input type="checkbox" checked={inst} disabled={!!instBlock} onChange={(e) => setInstOn(e.target.checked)} />
           </label>
         )}
-        {inst && (
+        {more && inst && (
           <Section label={T.instTerm}>
             <div className="chips">
               {INSTALLMENT_TERMS.map((n) => (
@@ -507,7 +639,7 @@ export function TxForm({
         {!transfer && (
           <Section label={refund ? T.categoryLabelRefund : T.categoryLabel}>
             <div className="cat-grid" role="radiogroup" aria-label={T.categoryAria}>
-              {cats.map((c) => (
+              {shownCats.map((c) => (
                 <button
                   type="button"
                   role="radio"
@@ -526,16 +658,38 @@ export function TxForm({
                   {c.name}
                 </button>
               ))}
-              <button type="button" className="cat-grid__add" onClick={() => setAdding('category')}>
-                <span className="cat-grid__icon">
-                  <Icon name="plus" size={22} />
-                </span>
-                {T.addCategory}
-              </button>
+              {quick && !allCats && cats.length > shownCats.length ? (
+                <button type="button" className="cat-grid__add" onClick={() => setAllCats(true)}>
+                  <span className="cat-grid__icon">
+                    <Icon name="plus" size={22} />
+                  </span>
+                  {Q.allCats}
+                </button>
+              ) : (
+                <button type="button" className="cat-grid__add" onClick={() => setAdding('category')}>
+                  <span className="cat-grid__icon">
+                    <Icon name="plus" size={22} />
+                  </span>
+                  {T.addCategory}
+                </button>
+              )}
             </div>
           </Section>
         )}
 
+        {banners}
+
+        {!more && (
+          <button type="button" className="more-row" onClick={() => setMore(true)}>
+            <span>
+              <b>{Q.more}</b>
+              <small>{moreSummary || Q.moreSub}</small>
+            </span>
+            <Icon name="right" size={18} />
+          </button>
+        )}
+
+        {more && (
         <Section label={T.noteLabel}>
           <input
             className="note-input"
@@ -544,45 +698,13 @@ export function TxForm({
             placeholder={transfer ? T.notePlaceholderTransfer : income ? T.notePlaceholderIncome : refund ? T.notePlaceholderRefund : T.notePlaceholderExpense}
             list="merchants"
           />
-          {looksLikeCardPay && (
-            <div className="banner banner--stack">
-              <span>
-                <Rich text={T.cardPayWarn} />
-              </span>
-              <button type="button" className="btn btn--primary" onClick={toCardTransfer}>
-                {T.cardPaySwitch}
-              </button>
-            </div>
-          )}
-          {dup && (
-            <div className="banner banner--stack">
-              <span>{t(T.dupInst, { name: dup.name })}</span>
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => {
-                  if (tx) dispatch({ type: 'deleteTx', id: tx.id });
-                  onClose();
-                }}
-              >
-                {T.dupInstDrop}
-              </button>
-            </div>
-          )}
-          {looksInst && (
-            <div className="banner banner--stack">
-              <span>{T.looksInst}</span>
-              <button type="button" className="btn btn--primary" onClick={() => setInstOn(true)}>
-                {T.looksInstOn}
-              </button>
-            </div>
-          )}
           <datalist id="merchants">
             {[...new Set(data.transactions.map((t) => t.merchant))].map((m) => (
               <option key={m} value={m} />
             ))}
           </datalist>
         </Section>
+        )}
 
         {transfer && (
           <Section label={T.toLabel}>
@@ -600,7 +722,7 @@ export function TxForm({
           </Section>
         )}
 
-        {!plain && (
+        {more && !plain && (
           <Section
             label={T.splitLabel}
             action={
@@ -675,7 +797,7 @@ export function TxForm({
           </Section>
         )}
 
-        {canRepeat && !inst && (
+        {more && canRepeat && !inst && (
           <label className="switch-row">
             <span>
               {T.repeatLabel}
@@ -685,9 +807,7 @@ export function TxForm({
           </label>
         )}
 
-        <button type="submit" className="btn btn--primary btn--block" disabled={!valid}>
-          {valid ? T.save : amount > 0 ? (transfer ? T.sameAccount : !cats.some((c) => c.id === categoryId) ? T.pickCategory : inst ? T.pickTerm : T.needPerson) : T.enterAmount}
-        </button>
+        {!keypadOpen && submitBtn}
         {tx && !draft && !transfer && !tx.kind && (
           <label className="switch-row" data-tour="cancel">
             <span>
@@ -717,6 +837,17 @@ export function TxForm({
           </button>
         )}
       </form>
+      {keypadOpen && (
+        <Keypad
+          action={submitBtn}
+          onChange={setAmount}
+          onClose={() => setPad(false)}
+          onSystem={() => {
+            setSystem(true);
+            setPad(false);
+          }}
+        />
+      )}
       {!tx && !draft && <Tour id="tx-form" steps={formTour} delay={500} />}
       {mode === CUSTOM && chosen.length > 0 && <NewTip id="myPart" target=".sheet .share-row--mine input" />}
       {tx && canInst && !instBlock && <NewTip id="convert" target=".sheet [data-tour='convert']" />}
