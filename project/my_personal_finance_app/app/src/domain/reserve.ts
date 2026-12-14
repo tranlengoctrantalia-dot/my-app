@@ -143,6 +143,12 @@ export function undoPaidOutside(card: Account, period: PeriodKey): Account {
   return { ...card, paidOutside: rest };
 }
 
+/**
+ * Hạn mức khả dụng ước tính = hạn mức ngân hàng cấp − dư nợ còn phải trả (gồm kỳ đang quẹt) − gốc trả góp các kỳ sau.
+ * Ước tính vì app chưa đối chiếu trực tiếp với ngân hàng. Thẻ chưa nhập hạn mức → undefined.
+ */
+export const creditAvailable = (r: CardReserve): number | undefined => (r.card.creditLimit ? r.card.creditLimit - r.left - r.instLater : undefined);
+
 export const cardReserves = (data: AppData, today: ISODate) => data.accounts.filter((a) => a.kind === 'credit').map((a) => cardReserve(data, a, today));
 
 /* ---------- Mục tiêu để dành tháng ---------- */

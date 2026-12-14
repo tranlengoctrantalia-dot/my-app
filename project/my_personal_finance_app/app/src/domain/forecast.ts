@@ -262,3 +262,37 @@ export function installmentSchedule(data: AppData, today: ISODate): InstMonth[] 
   }
   return [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
+
+export interface InstSummary {
+  /** Tháng góp gần nhất (từ hôm nay) và tổng góp tháng đó. */
+  month: PeriodKey;
+  now: number;
+  /** Tháng đầu tiên tổng góp giảm, giảm bao nhiêu, còn góp bao nhiêu mỗi tháng. */
+  drop?: { month: PeriodKey; amount: number; rest: number };
+  /** Tháng góp kỳ cuối cùng; undefined khi có khoản chưa rõ số kỳ. */
+  end?: PeriodKey;
+}
+
+/** Tóm tắt lịch trả góp: đang góp mỗi tháng, tháng nào bắt đầu nhẹ gánh, kết thúc toàn bộ khi nào. */
+export function installmentSummary(sched: InstMonth[]): InstSummary | undefined {
+  if (!sched.length) return undefined;
+  const [first, ...rest] = sched;
+  // Tháng sau có thể tạm thời không có kỳ (cột 0) chỉ khi đã hết hẳn: lịch chỉ gồm tháng có kỳ góp.
+  let drop: InstSummary['drop'];
+  for (let i = 0, prev = first.month; i < rest.length; prev = rest[i].month, i++) {
+    // Tháng bị bỏ trống giữa hai tháng có kỳ góp = tháng đó góp 0.
+    const gap = shiftPeriod(prev, 1) !== rest[i].month;
+    if (gap) {
+      drop = { month: shiftPeriod(prev, 1), amount: first.total, rest: 0 };
+      break;
+    }
+    if (rest[i].total < first.total) {
+      drop = { month: rest[i].month, amount: first.total - rest[i].total, rest: rest[i].total };
+      break;
+    }
+  }
+  const last = sched[sched.length - 1];
+  const open = sched.some((m) => m.items.some((x) => x.n == null));
+  if (!drop && !open && sched.length) drop = { month: shiftPeriod(last.month, 1), amount: first.total, rest: 0 };
+  return { month: first.month, now: first.total, drop, end: open ? undefined : last.month };
+}

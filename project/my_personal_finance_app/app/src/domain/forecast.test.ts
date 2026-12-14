@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { starterData } from '../data/starter';
 import { cashflow } from './cashflow';
-import { assumedFixed, balanceLevers, forecast, installmentSchedule, shortToday, simulate } from './forecast';
+import { assumedFixed, balanceLevers, forecast, installmentSchedule, shortToday, installmentSummary, simulate } from './forecast';
 import type { AppData, Transaction } from './types';
 
 const TODAY = '2026-12-14';
@@ -143,5 +143,21 @@ describe('3c: lịch trả góp theo tháng đến hạn', () => {
     const old = s.flatMap((m) => m.items.filter((x) => x.inst.id === 'old'));
     expect(old.map((x) => x.k)).toEqual([7, 8]);
     expect(s.flatMap((m) => m.items.filter((x) => x.inst.id === 'open'))).toHaveLength(12);
+  });
+});
+
+describe('3d — tóm tắt lịch trả góp', () => {
+  const m = (month: string, total: number, open = false) => ({ month, total, items: [{ inst: {} as never, amount: total, k: 1, n: open ? null : 6, due: `${month}-16` }] });
+
+  it('đang góp, tháng giảm, số giảm, còn góp, tháng kết thúc', () => {
+    const s = installmentSummary([m('2026-12', 4_830_113), m('2027-01', 4_830_113), m('2027-02', 2_784_000), m('2027-09', 2_784_000)] as never);
+    expect(s).toMatchObject({ month: '2026-12', now: 4_830_113, end: '2027-09' });
+    expect(s?.drop).toEqual({ month: '2027-02', amount: 2_046_113, rest: 2_784_000 });
+  });
+
+  it('không giảm giữa chừng → kết thúc tháng sau kỳ cuối; có khoản chưa rõ số kỳ → chưa rõ ngày kết thúc', () => {
+    expect(installmentSummary([m('2026-12', 1_000), m('2027-01', 1_000)] as never)).toMatchObject({ end: '2027-01', drop: { month: '2027-02', rest: 0 } });
+    expect(installmentSummary([m('2026-12', 1_000, true)] as never)?.end).toBeUndefined();
+    expect(installmentSummary([])).toBeUndefined();
   });
 });

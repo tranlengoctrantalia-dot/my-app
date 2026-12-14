@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { INSTALLMENT_TERMS, monthOf, salaryState, todayISO } from '../domain/calc';
 import { canBuy, canInstall } from '../domain/canbuy';
+import { showCards, showInstallments } from '../domain/modules';
 import { dm, money, moneyShort } from '../domain/format';
 import { useLookups, useStore } from '../store';
 import { forecastName } from './PayPlan';
@@ -42,7 +43,9 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
       .slice(0, 8);
   });
   const [categoryId, setCategoryId] = useState(cats[0]?.id ?? '');
-  const accounts = data.accounts;
+  // Tắt Thẻ: chỉ trả bằng ví / tài khoản. Tắt Trả góp: thẻ chỉ quẹt một lần.
+  const accounts = showCards(data) ? data.accounts : data.accounts.filter((a) => a.kind !== 'credit');
+  const instOk = showInstallments(data);
   const [accountId, setAccountId] = useState((accounts.find((a) => a.kind !== 'credit') ?? accounts[0])?.id ?? '');
   const [mineMode, setMineMode] = useState<'all' | 'half' | 'custom'>('all');
   const [mineCustom, setMineCustom] = useState(0);
@@ -54,7 +57,7 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
     categoryId,
     accountId,
     myShare,
-    months: card && months > 1 ? months : undefined,
+    months: card && instOk && months > 1 ? months : undefined,
   };
   const r = amount > 0 && categoryId && accountId ? canBuy(data, today, input) : undefined;
   const sal = salaryState(data, today);
@@ -69,7 +72,8 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
     const a = r.after;
     const s = a.firstShort;
     const w = a.worstShort;
-    if (r.reason === 'short' && s) {
+    if (r.reason === 'limit') line = t(B.limitLine, { card: cardName, amount: money(-(a.limitLeft ?? 0)), left: money(r.before.limitLeft ?? 0) });
+    else if (r.reason === 'short' && s) {
       line = t(inst ? B.instShortLine : B.shortLine, {
         n: input.months ?? 0,
         amount: money(s.amount),
@@ -84,13 +88,16 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
         });
     } else if (r.reason === 'shortWorse' && r.before.firstShort && w) {
       const same = a.deficit === r.before.deficit;
+      const now = r.before.firstShort.date === today;
       line = same
-        ? t(B.shortSameLine, {
+        ? t(now ? B.shortSameToday : B.shortSameLine, {
+            first: money(r.before.firstShort.amount),
             date: dm(r.before.firstShort.date),
             amount: money(w.amount),
             worstDate: dm(w.date),
           })
-        : t(B.shortWorseLine, {
+        : t(now ? B.shortWorseToday : B.shortWorseLine, {
+            first: money(r.before.firstShort.amount),
             date: dm(r.before.firstShort.date),
             after: money(w.amount),
             worstDate: dm(w.date),
@@ -130,7 +137,14 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
           a: money(r.before.spendable),
           b: money(r.after.spendable),
         },
-        r.after.worstShort || r.before.worstShort
+        r.reason === 'limit'
+          ? {
+              label: B.rowLimit,
+              a: money(r.before.limitLeft ?? 0),
+              b: money(r.after.limitLeft ?? 0),
+              neg: true,
+            }
+          : r.after.worstShort || r.before.worstShort
           ? {
               label: B.keyWorst,
               a: r.before.worstShort ? money(r.before.worstShort.amount) : B.none,
@@ -204,6 +218,16 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
               },
             ]
           : []),
+        ...(r.before.limitLeft !== undefined
+          ? [
+              {
+                label: B.rowLimit,
+                a: cell(r.before.limitLeft),
+                b: cell(r.after.limitLeft),
+                neg: (r.after.limitLeft ?? 0) < 0,
+              },
+            ]
+          : []),
         ...(r.before.firstShort || r.after.firstShort
           ? [
               {
@@ -265,7 +289,7 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
           </div>
         </div>
 
-        {card && (
+        {card && instOk && (
           <div className="buy__group">
             <div className="chips chips--scroll">
               <button type="button" className="chip" aria-pressed={months <= 1} onClick={() => setMonths(0)}>

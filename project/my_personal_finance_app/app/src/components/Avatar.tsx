@@ -1,4 +1,4 @@
-import { useLook, type AvatarKind } from '../theme';
+import { getNickname, initialOf, useLook, type AvatarKind } from '../theme';
 
 /** Hình đại diện với các vòng sóng lan toả (lấy cảm hứng từ app "Here I Am"). Nền theo màu chủ đạo. */
 export function RippleAvatar({ size = 132, kind }: { size?: number; kind?: AvatarKind }) {
@@ -45,6 +45,11 @@ export function Face({ kind, className = 'ripple__girl' }: { kind: AvatarKind; c
             {/* tóc ngắn */}
             <path d="M39 56c-2-19 9-31 22-31 14 0 24 10 21 30-3-7-8-11-14-13-8 4-19 6-29 14z" fill="#3a3b4a" />
           </>
+        )}
+        {kind === 'initial' && (
+          <text x="60" y="61" textAnchor="middle" dominantBaseline="central" fontSize="58" fontWeight="700" fill="#ffffff" fontFamily="inherit">
+            {initialOf(getNickname())}
+          </text>
         )}
         {kind === 'person' && (
           <>

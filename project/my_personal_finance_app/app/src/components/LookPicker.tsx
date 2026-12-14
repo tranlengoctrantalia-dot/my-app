@@ -1,13 +1,25 @@
-import { accents, avatars, useLook } from '../theme';
+import { accents, avatars, themeModes, useLook, type ThemeMode } from '../theme';
 import { Face } from './Avatar';
 import { Icon } from './icons';
 import { L } from '../labels';
 
-/** Chọn màu chủ đạo + hình đại diện. Đổi là thấy ngay. */
-export function LookPicker() {
+/** Chọn nền (khi có `theme`), màu chủ đạo, hình đại diện. Đổi là thấy ngay. */
+export function LookPicker({ theme }: { theme?: [ThemeMode, (m: ThemeMode) => void] }) {
   const look = useLook();
   return (
     <div className="form">
+      {theme && (
+        <div className="field">
+          <span>{L.look.theme}</span>
+          <div className="segmented" data-theme-mode>
+            {themeModes.map((m) => (
+              <button key={m} type="button" aria-pressed={theme[0] === m} onClick={() => theme[1](m)}>
+                {L.look.themes[m]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="field">
         <span>{L.look.accentLabel}</span>
         <div className="swatches">
@@ -37,6 +49,12 @@ export function LookPicker() {
           ))}
         </div>
       </div>
+      {look.avatar === 'initial' && (
+        <label className="field">
+          <span>{L.look.nickname}</span>
+          <input value={look.nickname} maxLength={30} autoComplete="off" onChange={(e) => look.setNickname(e.target.value)} />
+        </label>
+      )}
     </div>
   );
 }

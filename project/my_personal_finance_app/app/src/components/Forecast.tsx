@@ -2,8 +2,8 @@
  * Dự báo dòng tiền nhiều tháng (TASK-0021 Đợt 3c): cùng bộ tính với Hôm nay, Mua được không, Trả góp.
  * Tháng này từ tiền thật; các tháng sau dự kiến. Thử cân đối chỉ mô phỏng, không ghi giao dịch.
  */
-import { useState } from 'react';
-import { monthOf, shiftPeriod, todayISO } from '../domain/calc';
+import { Fragment, useState } from 'react';
+import { monthOf, monthRange, shiftPeriod, todayISO } from '../domain/calc';
 import { assumedFixed, balanceLevers, forecast, shortToday, simulate, type Forecast, type ForecastFlow, type Lever } from '../domain/forecast';
 import { dm, money, periodLabel } from '../domain/format';
 import { useStore } from '../store';
@@ -73,15 +73,17 @@ export function AssumedNote({ fc }: { fc: Forecast }) {
   );
 }
 
-const leverLabel = (l: Lever) =>
-  l.key === 'salary' ? t(F.simSalary, { date: dm(l.date) }) : l.key === 'owed' ? F.simOwed : l.key === 'refund' ? F.simRefund : F.simSaving;
+const leverLabel = (l: Lever, today: string) =>
+  l.key === 'salary' ? (l.date === today ? F.simSalaryToday : t(F.simSalary, { date: dm(l.date) })) : l.key === 'owed' ? F.simOwed : l.key === 'refund' ? F.simRefund : F.simSaving;
 
 /** Thử cân đối: bật / tắt từng phương án, xem thiếu hôm nay, thiếu nhiều nhất, cuối tháng thay đổi ra sao. */
 export function Simulate({ until }: { until: string }) {
   const { data } = useStore();
   const today = todayISO();
-  const levers = balanceLevers(data, today);
   const [on, setOn] = useState<Set<string>>(new Set());
+  // Lương: mặc định giả định nhận hôm nay, cho đổi sang ngày khác (chỉ trong mô phỏng).
+  const [salDate, setSalDate] = useState('');
+  const levers = balanceLevers(data, today).map((l) => (l.key === 'salary' && salDate >= today ? { ...l, date: salDate } : l));
   if (!levers.length) return null;
   const base = forecast(data, today, until);
   const chosen = levers.filter((l) => on.has(l.key));
@@ -102,20 +104,28 @@ export function Simulate({ until }: { until: string }) {
       </h3>
       <div className="fc-sim__levers">
         {levers.map((l) => (
-          <label key={l.key} className="fc-sim__lever">
-            <input
-              type="checkbox"
-              checked={on.has(l.key)}
-              onChange={(e) => {
-                const next = new Set(on);
-                if (e.target.checked) next.add(l.key);
-                else next.delete(l.key);
-                setOn(next);
-              }}
-            />
-            <span>{leverLabel(l)}</span>
-            <b className="num pos">+{money(l.amount)}</b>
-          </label>
+          <Fragment key={l.key}>
+            <label className="fc-sim__lever">
+              <input
+                type="checkbox"
+                checked={on.has(l.key)}
+                onChange={(e) => {
+                  const next = new Set(on);
+                  if (e.target.checked) next.add(l.key);
+                  else next.delete(l.key);
+                  setOn(next);
+                }}
+              />
+              <span>{leverLabel(l, today)}</span>
+              <b className="num pos">+{money(l.amount)}</b>
+            </label>
+            {l.key === 'salary' && on.has('salary') && (
+              <label className="fc-sim__date">
+                <span>{F.simSalaryDate}</span>
+                <input type="date" className="input" min={today} max={monthRange(until).end} value={l.date} onChange={(e) => setSalDate(e.target.value)} />
+              </label>
+            )}
+          </Fragment>
         ))}
       </div>
       <dl className="ledger fc-sim__res">

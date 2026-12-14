@@ -212,7 +212,14 @@ export interface Settings {
   promises?: Record<string, ISODate>;
   /** Xác nhận lương theo tháng (YYYY-MM): chưa về (+ ngày dự kiến) / đã nằm trong số dư / không có, lương thực tế. */
   salaryCheck?: Record<PeriodKey, { status?: 'pending' | 'inBalance' | 'none'; date?: ISODate; actual?: number }>;
+  /**
+   * Nhóm tính năng bật / tắt (Tôi › Cá nhân hoá). Thiếu một nhóm = suy từ dữ liệu đang có.
+   * Tắt chỉ ẩn giao diện, không xoá dữ liệu, không đổi cách tính tiền.
+   */
+  modules?: Partial<Record<ModuleId, boolean>>;
 }
+
+export type ModuleId = 'card' | 'installment' | 'split' | 'goals' | 'shared';
 
 /** Khoản lặp lại hàng tháng (tiền nhà, Netflix, lương…): app tự ghi khi tới ngày. */
 export interface Recurring {

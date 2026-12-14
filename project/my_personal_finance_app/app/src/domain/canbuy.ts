@@ -6,7 +6,8 @@
  * - Trả góp: mỗi tháng cộng số góp vào sao kê; ngân sách chỉ tính phần mình chịu.
  * - Phần mình chịu < số tiền: ngân sách tính phần mình, tiền ra / nợ thẻ tính đủ.
  * - Hoàn tiền đang chờ, tiền người khác hẹn trả: không cộng vào tiền khả dụng (hẹn trả chỉ ở kịch bản riêng).
- * - 🔴 Chưa nên mua: bất kỳ ngày nào thiếu tiền cho khoản bắt buộc (thẻ, cố định).
+ * - 🔴 Chưa nên mua: thẻ có nhập hạn mức tín dụng mà tổng số tiền giao dịch (cả trả góp, cả phần quẹt hộ) vượt hạn mức khả dụng ước tính;
+ *   hoặc bất kỳ ngày nào thiếu tiền cho khoản bắt buộc (thẻ, cố định).
  * - 🟡 Cân nhắc: đủ tiền bắt buộc nhưng vượt ngân sách danh mục / ngân sách ăn tiêu / trần quẹt / ảnh hưởng để dành.
  * - 🟢 Mua được: còn lại.
  */
@@ -14,6 +15,7 @@ import { budgetReport, cardSettings, installmentAmount, installmentPayment, live
 import { cashflow, type Shortage } from './cashflow';
 import { atLeastNext, forecast, type ForecastMonth, type ShortPoint } from './forecast';
 import { budgetRoom } from './coach';
+import { cardReserve, creditAvailable } from './reserve';
 import type { Account, AppData, ISODate, PeriodKey, Transaction } from './types';
 
 export interface BuyInput {
@@ -44,6 +46,8 @@ export interface BuySide {
   flexLeft?: number;
   /** Hạn mức chi tự đặt của thẻ, kỳ đang chạy còn (chỉ thẻ có đặt). */
   capLeft?: number;
+  /** Hạn mức khả dụng ước tính của thẻ (chỉ thẻ có nhập hạn mức tín dụng). */
+  limitLeft?: number;
   /** Tiền thực tế cuối tháng này (tiền chưa ra khỏi tài khoản thì vẫn còn). */
   endOfMonth: number;
   /** Nghĩa vụ thẻ + trả góp đến hạn tháng sau. */
@@ -52,7 +56,7 @@ export interface BuySide {
   months: ForecastMonth[];
 }
 
-export type BuyReason = 'short' | 'shortWorse' | 'cap' | 'cat' | 'flex' | 'saving' | 'ok';
+export type BuyReason = 'limit' | 'short' | 'shortWorse' | 'cap' | 'cat' | 'flex' | 'saving' | 'ok';
 
 export interface BuyResult {
   before: BuySide;
@@ -209,10 +213,24 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
     });
   }
 
+  // Hạn mức tín dụng: ngân hàng giữ đủ tổng số tiền giao dịch (trả góp: cả gốc; quẹt hộ: cả phần người khác).
+  const acc = data.accounts.find((a) => a.id === x.accountId);
+  if (card && acc) {
+    const left = creditAvailable(cardReserve(data, acc, today));
+    if (left !== undefined) {
+      before.limitLeft = left;
+      after.limitLeft = left - x.amount;
+    }
+  }
+
   let verdict: BuyResult['verdict'] = 'ok';
   let reason: BuyReason = 'ok';
+  // Đỏ: vượt hạn mức khả dụng → ngân hàng từ chối giao dịch, xét trước dòng tiền.
   // Đỏ: bất kỳ ngày nào trong thời gian dự báo (trả góp: hết các kỳ) thiếu tiền khoản bắt buộc.
-  if (after.firstShort) {
+  if (after.limitLeft !== undefined && after.limitLeft < 0) {
+    verdict = 'no';
+    reason = 'limit';
+  } else if (after.firstShort) {
     verdict = 'no';
     reason = before.firstShort ? 'shortWorse' : 'short';
   } else if (after.capLeft !== undefined && after.capLeft < 0) {

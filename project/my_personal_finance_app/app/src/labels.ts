@@ -42,6 +42,7 @@ export const L = {
       budget: 'Kế hoạch',
       card: 'Thẻ',
       split: 'Chia tiền',
+      report: 'Báo cáo',
     },
     // Nút + to ở giữa thanh dưới
     add: 'Thêm khoản chi',
@@ -193,7 +194,7 @@ export const L = {
   /* Mua được không? (TASK-0021 Đợt 3b) — chỉ giả lập, không lưu */
   buy: {
     title: 'Mua được không?',
-    info: 'App thử thêm khoản này vào dòng tiền, ngân sách và hạn mức chi tự đặt của thẻ rồi so trước / sau. Không lưu gì. Dự báo đi tới hết kỳ trả cuối (trả góp: hết các kỳ), gồm lương và chi cố định theo ngân sách từng tháng. Trả bằng thẻ: tiền ra khỏi tài khoản vào ngày đến hạn, nên số dư cuối tháng này chưa trừ mà khoản đến hạn tháng sau tăng. Ngân sách còn = phần ngân sách tháng chưa dùng; Số dư cuối tháng = tiền dự kiến còn lại sau mọi khoản. Hoàn tiền đang chờ và tiền người khác hẹn trả không được tính.',
+    info: 'App thử thêm khoản này vào dòng tiền, ngân sách, hạn mức chi tự đặt và hạn mức khả dụng ước tính của thẻ rồi so trước / sau. Không lưu gì. Hạn mức khả dụng trừ đủ tổng số tiền giao dịch (trả góp: cả gốc; quẹt hộ: cả phần người khác). Dự báo đi tới hết kỳ trả cuối (trả góp: hết các kỳ), gồm lương và chi cố định theo ngân sách từng tháng. Trả bằng thẻ: tiền ra khỏi tài khoản vào ngày đến hạn, nên số dư cuối tháng này chưa trừ mà khoản đến hạn tháng sau tăng. Ngân sách còn = phần ngân sách tháng chưa dùng; Số dư cuối tháng = tiền dự kiến còn lại sau mọi khoản. Hoàn tiền đang chờ và tiền người khác hẹn trả không được tính.',
     category: 'Danh mục',
     payWith: 'Trả bằng',
     mine: 'Phần mình chịu',
@@ -209,8 +210,12 @@ export const L = {
     okLine: 'Sau khi mua, hôm nay còn chi được {amount}.',
     cardLine: 'Tiền ra khỏi tài khoản ngày {date} (hạn kỳ sao kê).',
     shortLine: 'Mua xong sẽ thiếu {amount} ngày {date} ({cause}).',
-    shortWorseLine: 'Chưa mua đã thiếu từ {date}. Mua thêm → thiếu nhiều nhất {after} ({worstDate}).',
-    shortSameLine: 'Chưa mua đã thiếu từ {date} (nhiều nhất {amount} ngày {worstDate}). Cần cân đối trước khi mua thêm.',
+    shortWorseLine: 'Dự kiến thiếu {first} vào {date} dù chưa mua khoản này. Mua thêm → thiếu nhiều nhất {after} ({worstDate}).',
+    shortSameLine: 'Dự kiến thiếu {first} vào {date} dù chưa mua khoản này (nhiều nhất {amount} ngày {worstDate}). Cần cân đối trước khi mua thêm.',
+    shortWorseToday: 'Hôm nay đã thiếu {first} dù chưa mua khoản này. Mua thêm → thiếu nhiều nhất {after} ({worstDate}).',
+    shortSameToday: 'Hôm nay đã thiếu {first} dù chưa mua khoản này (nhiều nhất {amount} ngày {worstDate}). Cần cân đối trước khi mua thêm.',
+    limitLine: 'Vượt hạn mức khả dụng ước tính của {card} {amount} (còn {left}).',
+    rowLimit: 'Hạn mức khả dụng ước tính',
     addedInst: 'Nghĩa vụ thêm {amount}/tháng × {n} kỳ ({from} → {to})',
     addedCard: 'Nghĩa vụ thêm {amount} vào hạn thẻ {date}',
     addedCash: 'Trừ ngay {amount} khỏi tiền hiện có',
@@ -277,7 +282,9 @@ export const L = {
     setDay: 'Đặt ngày',
     simTitle: 'Thử cân đối',
     simInfo: 'Bật thử từng phương án để xem còn thiếu bao nhiêu. Chỉ mô phỏng, không ghi giao dịch, không đổi kết luận chính.',
-    simSalary: 'Lương về {date}',
+    simSalary: 'Nếu nhận lương ngày {date}',
+    simSalaryToday: 'Nếu nhận lương hôm nay',
+    simSalaryDate: 'Ngày nhận lương (thử)',
     simOwed: 'Được trả nợ ngay',
     simRefund: 'Hoàn tiền về ngay',
     simSaving: 'Tạm dời để dành tháng này',
@@ -323,11 +330,28 @@ export const L = {
     splitOwe: 'Mình nợ {amount}',
     report: 'Báo cáo',
     look: 'Cá nhân hoá',
-    lookSub: 'Giao diện, màu',
+    lookSub: 'Tính năng, nền, màu, hình đại diện',
     settings: 'Cài đặt',
     settingsSub: 'Tiền, nhắc, khoá, AI',
     backup: 'Sao lưu & Đồng bộ',
     shared: 'Sổ chung',
+  },
+
+  /* Tôi › Cá nhân hoá (TASK-0021 Đợt 3d) */
+  personalize: {
+    featuresTitle: 'Tính năng',
+    featuresInfo: 'Tắt chỉ ẩn màn hình và nút của tính năng đó. Dữ liệu giữ nguyên, bật lại là thấy đủ. Tiền thẻ, trả góp, công nợ đang có vẫn được tính vào Có thể chi hôm nay và cảnh báo thiếu tiền.',
+    modules: {
+      card: 'Thẻ tín dụng',
+      installment: 'Trả góp',
+      split: 'Chia tiền & cho vay',
+      goals: 'Tiết kiệm & mục tiêu',
+      shared: 'Sổ chung',
+    },
+    noCard: 'Chưa có thẻ, thêm ở Tài sản & Ví',
+    lookTitle: 'Giao diện',
+    tourAgain: 'Xem lại hướng dẫn 3 bước',
+    welcomeTitle: 'Bạn muốn quản lý gì?',
   },
 
   /* Kế hoạch: các mục con */
@@ -364,6 +388,12 @@ export const L = {
     next: 'Tiếp',
     done: 'Xong',
     // Các bước trên màn hình Tổng quan
+    // Tour 3 bước (Đợt 3d): số to · Ghi nhanh · Mua được không
+    three: {
+      hero: { title: 'Có thể chi hôm nay', text: 'Số tiền tiêu được hôm nay sau khi đã chừa thẻ đến hạn, chi cố định và để dành. Chạm vào để xem cách tính.' },
+      quick: { title: 'Ghi nhanh', text: 'Gõ số tiền, chọn danh mục là xong. Chia tiền, trả góp, ghi chú nằm trong Thêm chi tiết.' },
+      canbuy: { title: 'Mua được không?', text: 'Nhập món định mua, app thử trước xem có làm thiếu tiền ngày nào không. Không lưu gì.' },
+    },
     home: {
       add: { title: 'Ghi khoản chi / thu', text: 'Mỗi lần tiêu tiền hay nhận lương thì bấm nút này. Trong đó có nút AI quét để đọc email ngân hàng, ảnh chụp, sao kê giúp bạn.' },
       hero: { title: 'Tiêu được bao nhiêu', text: 'Số tiền tháng này đã tiêu, hoặc còn được tiêu nếu bạn đặt ngân sách. Chạm vào để đặt ngân sách.' },
@@ -990,6 +1020,12 @@ export const L = {
     totalLeft: 'Tổng còn lại {amount}',
     almostDone: 'Sắp hoàn tất',
     chart: 'Lịch trả góp',
+    sumNow: 'Đang trả góp mỗi tháng',
+    sumDrop: 'Từ tháng {month} giảm',
+    sumDropAmount: '{amount}/tháng',
+    sumRest: 'Còn phải góp mỗi tháng',
+    sumEnd: 'Kết thúc toàn bộ',
+    sumOpen: 'Chưa rõ (có khoản chưa nhập số kỳ)',
     chartInfo: 'Mỗi cột là tổng trả góp đến hạn trong tháng (tiền ra khỏi tài khoản vào ngày hạn thẻ). Chạm một cột để xem từng khoản và số dư dự kiến cuối tháng đó.',
     r6: '6 tháng',
     r12: '12 tháng',
@@ -1177,8 +1213,8 @@ export const L = {
       accountNoLogin: 'Chưa đăng nhập Google',
       help: 'Hướng dẫn sử dụng',
       helpSub: 'Ghi chi tiêu, chia tiền, ngân sách, sao lưu…',
-      look: 'Giao diện',
-      lookSub: 'Màu chủ đạo, hình đại diện',
+      look: 'Cá nhân hoá',
+      lookSub: 'Tính năng, nền, màu, hình đại diện',
       money: 'Tiền & ngày trong tháng',
       moneySub: 'Đang có {cash} · lương ngày {day}',
       sources: 'Nguồn tiền',
@@ -1428,7 +1464,11 @@ export const L = {
       girl: 'Nữ',
       boy: 'Nam',
       person: 'Ẩn',
+      initial: 'Chữ cái',
     },
+    nickname: 'Tên gọi (chỉ lưu trên máy này)',
+    theme: 'Nền',
+    themes: { light: 'Sáng', dark: 'Tối', system: 'Theo hệ thống' },
   },
 
   /* ============ HƯỚNG DẪN SỬ DỤNG (Cài đặt → Hướng dẫn sử dụng) ============ */
@@ -1592,8 +1632,8 @@ export const L = {
     },
 
     look: {
-      q: 'Đổi màu, hình đại diện, nền sáng / tối',
-      a: '**Cài đặt → Giao diện** để đổi màu và hình. Nút **mặt trời / mặt trăng** ở góc trên để đổi nền sáng / tối.',
+      q: 'Đổi màu, hình đại diện, nền sáng / tối, ẩn tính năng',
+      a: 'Chạm hình đại diện → **Tôi → Cá nhân hoá**.\n\n- **Tính năng**: tắt những phần không dùng (thẻ, trả góp, chia tiền, mục tiêu, sổ chung). Tắt chỉ ẩn, không xoá dữ liệu.\n- **Nền**: Sáng, Tối hoặc Theo hệ thống.\n- **Màu chủ đạo** và **hình đại diện** (có kiểu chữ cái đầu tên).',
     },
 
     privacy: {
@@ -2250,9 +2290,9 @@ export const L = {
     advanced: 'Phần mình {mine} · ứng hộ người khác {other}',
     capLeft: 'Hạn mức chi tự đặt: đã quẹt {swiped} / {cap} · còn {left}',
     capOver: 'Vượt hạn mức chi tự đặt {amount} (mức {cap})',
-    limitLeft: 'Hạn mức tín dụng {limit} · còn quẹt được {left}',
+    limitLeft: 'Hạn mức tín dụng {limit} · khả dụng ước tính {left}',
     limitOver: 'Vượt hạn mức tín dụng {amount} (hạn mức {limit})',
-    limitInfo: 'Hạn mức ngân hàng cấp trừ dư nợ (gồm kỳ đang quẹt) và gốc trả góp các kỳ sau. Đây là mức ngân hàng cho quẹt, không phải mức nên chi.',
+    limitInfo: 'Hạn mức khả dụng ước tính = hạn mức ngân hàng cấp − dư nợ (gồm kỳ đang quẹt) − gốc trả góp các kỳ sau. Ước tính vì app chưa đối chiếu trực tiếp với ngân hàng. Đây là mức ngân hàng cho quẹt, không phải mức nên chi.',
     pay: 'Ghi nhận thanh toán',
     details: 'Chi tiết',
     payTitle: 'Trả {card}',
@@ -2293,6 +2333,9 @@ export const L = {
         // TASK-0021 Đợt 2: đổi ngày khi deploy.
         date: '2026-12-14',
         items: [
+          'Cá nhân hoá: bật / tắt tính năng, nền Sáng · Tối · Theo hệ thống, avatar chữ cái',
+          'Mua được không: kiểm tra hạn mức khả dụng ước tính của thẻ',
+          'Lịch trả góp: tóm tắt đang góp, tháng giảm, tháng kết thúc',
           'Thẻ: quá hạn, cần trả trong tháng, từng kỳ, tổng dư nợ',
           'Trả thẻ: chọn kỳ, trả đủ / một phần / ngoài app (hoàn tác được)',
           'Trả dư được giữ làm dư có',
@@ -2349,6 +2392,8 @@ export const L = {
       fixedDueDay: { title: 'Mới: Ngày trả', text: 'Đặt ngày khoản cố định ra khỏi tài khoản để dự báo đúng ngày, không phải giả định.' },
       instChart: { title: 'Mới: Lịch trả góp', text: 'Mỗi cột là tổng trả góp đến hạn trong tháng. Chạm một cột để xem chi tiết.' },
       simulate: { title: 'Mới: Thử cân đối', text: 'Bật thử từng phương án để xem thiếu còn bao nhiêu. Không ghi giao dịch nào.' },
+      modules: { title: 'Mới: Bật / tắt tính năng', text: 'Ẩn những phần không dùng tới. Tắt không xoá dữ liệu, bật lại là thấy đủ.' },
+      themeMode: { title: 'Mới: Nền theo hệ thống', text: 'Chọn Sáng, Tối, hoặc Theo hệ thống để app đổi nền cùng điện thoại.' },
       refund: { title: 'Mới: Hoàn tiền', text: 'Đang chờ hoàn thì bấm đây. Tiền về rồi bấm Đã về.' },
       paidOutside: { title: 'Mới: Đã trả ngoài app', text: 'Kỳ quá hạn mà bạn đã trả ở ngân hàng: bấm đây để app coi như xong.' },
       owedMonths: { title: 'Mới: Xem theo tháng', text: 'Chạm để chọn tháng, xem khoản nào của tháng đó còn nợ.' },

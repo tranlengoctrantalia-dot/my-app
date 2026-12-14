@@ -7,7 +7,7 @@ import { cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, today
 import { refundsOpen } from '../domain/refund';
 import { RefundSheet } from './Refund';
 import { dm, money, uid } from '../domain/format';
-import { markPaidOutside, saveGoal, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
+import { creditAvailable, markPaidOutside, saveGoal, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
 import type { Cashflow as Spendable } from '../domain/cashflow';
 import { payOldestFirst, personName, splitsOf } from '../domain/split';
 import type { Account, Counterparty, PeriodKey, Transaction } from '../domain/types';
@@ -356,10 +356,10 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                 </div>
               )}
               {r.card.creditLimit ? (
-                <p className={`reserve-card__limit ${r.card.creditLimit - r.left - r.instLater < 0 ? 'neg' : 'muted'}`}>
-                  {r.card.creditLimit - r.left - r.instLater < 0
-                    ? t(R.limitOver, { amount: money(r.left + r.instLater - r.card.creditLimit), limit: money(r.card.creditLimit) })
-                    : t(R.limitLeft, { limit: money(r.card.creditLimit), left: money(r.card.creditLimit - r.left - r.instLater) })}
+                <p className={`reserve-card__limit ${(creditAvailable(r) ?? 0) < 0 ? 'neg' : 'muted'}`}>
+                  {(creditAvailable(r) ?? 0) < 0
+                    ? t(R.limitOver, { amount: money(-(creditAvailable(r) ?? 0)), limit: money(r.card.creditLimit) })
+                    : t(R.limitLeft, { limit: money(r.card.creditLimit), left: money(creditAvailable(r) ?? 0) })}
                   <Info>{R.limitInfo}</Info>
                 </p>
               ) : null}

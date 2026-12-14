@@ -210,11 +210,11 @@ export function Overview({
       </section>
 
       <div className="today-acts">
-        <button className="btn btn--primary" onClick={onAdd}>
+        <button className="btn btn--primary" data-tour="quick" onClick={onAdd}>
           <Icon name="plus" size={18} />
           {T.quickAdd}
         </button>
-        <button className="btn" onClick={onCanBuy}>
+        <button className="btn" data-tour="canbuy" onClick={onCanBuy}>
           {T.canBuy}
         </button>
       </div>

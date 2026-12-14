@@ -240,3 +240,48 @@ describe('3b.1 — dự báo nhiều tháng, tách ngày thiếu đầu tiên / 
     expect(r.verdict).toBe('ok');
   });
 });
+
+describe('3d — hạn mức tín dụng (Tèo tái hiện: tiền 100tr, hạn mức 100k, quẹt 500k vẫn báo Mua được)', () => {
+  const withLimit = (limit: number) => {
+    const d = base(100_000_000);
+    d.accounts[1] = { ...d.accounts[1], creditLimit: limit };
+    return d;
+  };
+
+  it('mua thường: quẹt 500k, hạn mức 100k → Chưa nên mua, vượt 400k', () => {
+    const r = canBuy(withLimit(100_000), TODAY, { amount: 500_000, categoryId: 'shopping', accountId: 'cc' });
+    expect(r).toMatchObject({ verdict: 'no', reason: 'limit' });
+    expect(r.before.limitLeft).toBe(100_000);
+    expect(r.after.limitLeft).toBe(-400_000);
+  });
+
+  it('trả góp: tính đủ gốc, không chỉ kỳ góp đầu (12tr / 12 tháng, hạn mức 5tr)', () => {
+    const r = canBuy(withLimit(5_000_000), TODAY, { amount: 12_000_000, categoryId: 'shopping', accountId: 'cc', months: 12 });
+    expect(r).toMatchObject({ verdict: 'no', reason: 'limit' });
+    expect(r.after.limitLeft).toBe(-7_000_000);
+  });
+
+  it('quẹt hộ: mình chịu 100k nhưng quẹt 500k → vẫn trừ đủ 500k hạn mức', () => {
+    const r = canBuy(withLimit(300_000), TODAY, { amount: 500_000, categoryId: 'shopping', accountId: 'cc', myShare: 100_000 });
+    expect(r).toMatchObject({ verdict: 'no', reason: 'limit' });
+    expect(r.after.limitLeft).toBe(-200_000);
+  });
+
+  it('dư nợ và trả góp các kỳ sau đã chiếm hạn mức → hạn mức khả dụng ước tính trừ cả hai', () => {
+    const d = withLimit(10_000_000);
+    d.transactions = [tx('q', '2026-12-05', 2_000_000, { accountId: 'cc', categoryId: 'shopping' })];
+    d.installments = [{ id: 'i1', name: 'TG', accountId: 'cc', categoryId: 'installment', monthly: 1_000_000, firstPeriod: '2027-01', months: 6, principal: 6_000_000 }];
+    const r = canBuy(d, TODAY, { amount: 1_500_000, categoryId: 'shopping', accountId: 'cc' });
+    expect(r.before.limitLeft).toBe(2_000_000);
+    expect(r.after.limitLeft).toBe(500_000);
+    expect(r.reason).not.toBe('limit');
+  });
+
+  it('vừa đủ hạn mức → không chặn; thẻ chưa nhập hạn mức → không xét; trả bằng tiền → không xét', () => {
+    expect(canBuy(withLimit(500_000), TODAY, { amount: 500_000, categoryId: 'shopping', accountId: 'cc' }).reason).toBe('ok');
+    const none = canBuy(base(100_000_000), TODAY, { amount: 500_000, categoryId: 'shopping', accountId: 'cc' });
+    expect(none.before.limitLeft).toBeUndefined();
+    expect(none.reason).toBe('ok');
+    expect(canBuy(withLimit(100_000), TODAY, { amount: 500_000, categoryId: 'shopping', accountId: 'bank' }).before.limitLeft).toBeUndefined();
+  });
+});

@@ -5349,3 +5349,42 @@ body:has(.pick-bar) .bot {
   margin: 4px 0 0;
   font-size: 13px;
 }
+
+/* ---------- TASK-0021 Đợt 3d: sửa theo review 3c ---------- */
+.inst-sum {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2, rgb(127 127 127 / 0.08));
+}
+.fc-sim__date {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0 8px 28px;
+  font-size: 14px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.fc-sim__date input {
+  width: auto;
+  min-width: 0;
+  padding: 6px 8px;
+}
+.module-list {
+  display: grid;
+}
+.module-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.module-row:last-child {
+  border-bottom: 0;
+}
+.module-row > span {
+  display: grid;
+  gap: 2px;
+}
+.module-row b {
+  font-weight: 600;
+}

@@ -3,6 +3,7 @@
  * kèm một thẻ giải thích ngắn. Mỗi bộ hướng dẫn chỉ tự hiện một lần.
  */
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { L } from '../labels';
 
 export interface TourStep {
@@ -61,13 +62,22 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
     const el = document.querySelector(step.target);
     if (!el) return;
     el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Đo lại liên tục trong lúc cuộn mượt / bảng nhập trượt lên (khoảng 1 giây) và mỗi khi cuộn sau đó:
+    // đo một lần dễ khoanh nhầm phần đứng ở vị trí đó trước khi cuộn xong (vd. bảng màu thay vì ô Ngày trả).
     const measure = () => setRect(el.getBoundingClientRect());
-    const t = setTimeout(measure, 350);
-    measure();
+    const stop = Date.now() + 1000;
+    let raf = 0;
+    const loop = () => {
+      measure();
+      if (Date.now() < stop) raf = requestAnimationFrame(loop);
+    };
+    loop();
     window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
     return () => {
-      clearTimeout(t);
+      cancelAnimationFrame(raf);
       window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
     };
   }, [active, step]);
 
@@ -85,7 +95,8 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
   const below = rect.top + rect.height / 2 < vh / 2;
   const left = Math.min(Math.max(16, rect.left + rect.width / 2 - w / 2), vw - w - 16);
 
-  return (
+  // Gắn vào body: nằm trong bảng nhập có transform thì `position: fixed` bị lệch, khoanh nhầm chỗ khác.
+  return createPortal(
     <div className="tour" role="dialog" aria-modal="true" aria-label={step.title}>
       <div
         className="tour__spot"
@@ -110,6 +121,7 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -4,6 +4,8 @@ import type { PeriodKey, Transaction } from '../domain/types';
 import { Budget } from './Budget';
 import { Goals } from './Goals';
 import { Calendar } from './Calendar';
+import { useStore } from '../store';
+import { modulesOf } from '../domain/modules';
 import { L } from '../labels';
 
 export type PlanTab = 'budget' | 'goals' | 'calendar';
@@ -19,8 +21,11 @@ export function Plan({
   setPeriod: (p: PeriodKey) => void;
   onEdit: (t: Transaction) => void;
 }) {
-  const [tab, setTab] = useState<PlanTab>(initial);
-  const tabs: PlanTab[] = ['budget', 'goals', 'calendar'];
+  const { data } = useStore();
+  // Tắt "Tiết kiệm & mục tiêu" → ẩn tab Mục tiêu (mục tiêu đã có vẫn giữ, bật lại là thấy).
+  const tabs: PlanTab[] = modulesOf(data).goals ? ['budget', 'goals', 'calendar'] : ['budget', 'calendar'];
+  const [pick, setTab] = useState<PlanTab>(initial);
+  const tab = tabs.includes(pick) ? pick : 'budget';
   return (
     <div className="stack">
       <div className="segmented plan-tabs" role="tablist">

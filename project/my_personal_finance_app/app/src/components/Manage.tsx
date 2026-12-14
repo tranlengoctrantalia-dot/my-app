@@ -85,9 +85,9 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
               <Info>{T.spendCapInfo}</Info>
             </span>
             <MoneyInput value={spendCap} onChange={setSpendCap} />
-            <NewTip id="spendCap" target="[data-spend-cap]" />
           </label>
         )}
+        {kind === 'credit' && <NewTip id="spendCap" target="[data-spend-cap]" />}
         {kind === 'credit' && (
           <label className="field" data-credit-limit>
             <span>
@@ -95,9 +95,9 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
               <Info>{T.creditLimitInfo}</Info>
             </span>
             <MoneyInput value={creditLimit} onChange={setCreditLimit} />
-            <NewTip id="creditLimit" target="[data-credit-limit]" />
           </label>
         )}
+        {kind === 'credit' && <NewTip id="creditLimit" target="[data-credit-limit]" />}
         <button type="submit" className="btn btn--primary btn--block" disabled={!name.trim()}>
           {T.save}
         </button>
@@ -202,9 +202,9 @@ export function CategoryForm({
               <Info>{T.fixedDueDayInfo}</Info>
             </span>
             <NumberInput min={0} max={31} value={dueDay} onChange={setDueDay} />
-            <NewTip id="fixedDueDay" target="[data-fixed-due]" />
           </label>
         )}
+        {kind === 'fixed' && <NewTip id="fixedDueDay" target="[data-fixed-due]" />}
         <div className="swatches" role="radiogroup" aria-label={T.colorAria}>
           {palette.map((c) => (
             <button type="button" role="radio" key={c} aria-checked={color === c} aria-label={c} style={{ background: c }} onClick={() => setColor(c)} />

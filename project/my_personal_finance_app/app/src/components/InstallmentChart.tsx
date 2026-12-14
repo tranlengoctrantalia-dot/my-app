@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import { monthOf, shiftPeriod, todayISO } from '../domain/calc';
-import { forecast, installmentSchedule, type InstMonth } from '../domain/forecast';
+import { forecast, installmentSchedule, installmentSummary, type InstMonth } from '../domain/forecast';
 import { dm, money, moneyShort, periodLabel } from '../domain/format';
 import { useStore } from '../store';
 import { Info } from './ui';
@@ -13,6 +13,7 @@ import { L } from '../labels';
 import { t } from '../i18n';
 
 const I = L.inst;
+const my = (p: string) => `${p.slice(5, 7)}/${p.slice(0, 4)}`;
 
 export function InstallmentChart({ accountId }: { accountId?: string }) {
   const { data } = useStore();
@@ -36,8 +37,37 @@ export function InstallmentChart({ accountId }: { accountId?: string }) {
   const sel = shown.find((m) => m.month === picked) ?? shown.find((m) => m.total > 0) ?? shown[0];
   const fc = forecast(data, today, shown[shown.length - 1].month);
   const end = fc.months.find((m) => m.month === sel.month)?.end;
+  const sum = installmentSummary(sched);
+  // Giảm về 0 ngay tháng sau kỳ cuối = kết thúc, không lặp thành dòng "giảm".
+  const drop = sum?.drop && sum.drop.rest > 0 ? sum.drop : undefined;
   return (
     <div className="inst-chart" data-inst-chart>
+      {sum && (
+        <dl className="ledger inst-sum" data-inst-sum>
+          <div>
+            <dt>{I.sumNow}</dt>
+            <dd className="num">
+              <b>{money(sum.now)}</b>
+            </dd>
+          </div>
+          {drop && (
+            <>
+              <div>
+                <dt>{t(I.sumDrop, { month: my(drop.month) })}</dt>
+                <dd className="num pos">{t(I.sumDropAmount, { amount: money(drop.amount) })}</dd>
+              </div>
+              <div>
+                <dt>{I.sumRest}</dt>
+                <dd className="num">{money(drop.rest)}</dd>
+              </div>
+            </>
+          )}
+          <div>
+            <dt>{I.sumEnd}</dt>
+            <dd className="num">{sum.end ? my(sum.end) : I.sumOpen}</dd>
+          </div>
+        </dl>
+      )}
       <div className="inst-chart__head">
         <b>
           {I.chart}

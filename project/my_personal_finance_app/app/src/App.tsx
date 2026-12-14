@@ -18,6 +18,7 @@ import { Settings, type Section } from './screens/Settings';
 import { Icon, type IconName } from './components/icons';
 import { RippleAvatar } from './components/Avatar';
 import { useTheme } from './theme';
+import { lastTab, modulesOf } from './domain/modules';
 import { Welcome } from './screens/Welcome';
 import { Tour, type TourStep } from './components/Tour';
 import { captureJoinLink, sharedEnabled } from './shared/config';
@@ -39,8 +40,9 @@ const tabs: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'budget', label: L.nav.tabs.budget, icon: 'target' },
   { id: 'card', label: L.nav.tabs.card, icon: 'card' },
 ];
-// Không có thẻ tín dụng: ô cuối thanh dưới thành "Chia tiền".
+// Không có thẻ (hoặc tắt Thẻ): ô cuối thanh dưới thành "Chia tiền"; tắt cả Chia tiền → "Báo cáo".
 const splitTab: (typeof tabs)[number] = { id: 'split', label: L.nav.tabs.split, icon: 'users' };
+const reportTab: (typeof tabs)[number] = { id: 'report', label: L.nav.tabs.report, icon: 'bar_chart' };
 
 const titles: Record<Tab, string> = {
   home: '',
@@ -56,17 +58,12 @@ const titles: Record<Tab, string> = {
   me: L.nav.titles.me,
 };
 
-const homeTour = (hasCard: boolean): TourStep[] => {
-  const s = L.tour.home;
-  return [
-    { target: '.nav__add', ...s.add },
-    { target: '.today-hero', ...s.hero },
-    { target: '[data-tour="tx"]', ...s.tx },
-    { target: '[data-tour="budget"]', ...s.budget },
-    hasCard ? { target: '[data-tour="card"]', ...s.card } : { target: '[data-tour="split"]', ...s.split },
-    { target: '.avatar-btn', ...s.account },
-  ];
-};
+// Hướng dẫn 3 bước (Đợt 3d): số to · Ghi nhanh · Mua được không. Phần còn lại nằm trong Hướng dẫn sử dụng.
+const homeTour: TourStep[] = [
+  { target: '.today-hero', ...L.tour.three.hero },
+  { target: '[data-tour="quick"]', ...L.tour.three.quick },
+  { target: '[data-tour="canbuy"]', ...L.tour.three.canbuy },
+];
 
 export function App() {
   const { data } = useStore();
@@ -150,7 +147,7 @@ function Main() {
     setBackTo(from);
     setTab(t);
   };
-  const [theme, toggleTheme] = useTheme();
+  const theme = useTheme();
   // Hướng dẫn nhanh: tự hiện cho người mới; "Xem lại" trong Hướng dẫn sử dụng thì hiện lại từ đầu.
   const [tourRun, setTourRun] = useState(data.transactions.length < 5 ? 1 : 0);
   useEffect(() => {
@@ -162,8 +159,9 @@ function Main() {
     return () => window.removeEventListener('vg-tour-reset', again);
   }, []);
   const edit = (t: Transaction) => (isLoan(t) ? setLoan(t) : setForm(t));
-  const hasCard = data.accounts.some((a) => a.kind === 'credit');
-  const isSub = (tab === 'split' && hasCard) || tab === 'settings' || tab === 'shared' || tab === 'report' || tab === 'goals' || tab === 'calendar' || tab === 'me';
+  const last = lastTab(data);
+  const hasCard = last === 'card';
+  const isSub = (tab === 'split' && last !== 'split') || (tab === 'report' && last !== 'report') || tab === 'settings' || tab === 'shared' || tab === 'report' || tab === 'goals' || tab === 'calendar' || tab === 'me';
 
   const navItem = (t: (typeof tabs)[number]) => (
     <button key={t.id} data-tour={t.id} className="nav__item" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
@@ -186,7 +184,7 @@ function Main() {
           <span className="nav__add-label">{L.nav.add}</span>
         </button>
         {navItem(tabs[2])}
-        {navItem(hasCard ? tabs[3] : splitTab)}
+        {navItem(last === 'card' ? tabs[3] : last === 'split' ? splitTab : reportTab)}
       </nav>
       <main className="main">
         <SaveBanner />
@@ -246,7 +244,7 @@ function Main() {
           <Me
             onSplit={() => openSub('split', 'me')}
             onReport={() => openSub('report', 'me')}
-            onShared={sharedEnabled ? () => openSub('shared', 'me') : undefined}
+            onShared={sharedEnabled && modulesOf(data).shared ? () => openSub('shared', 'me') : undefined}
             onSettings={(s) => openSettings(s, 'me')}
             onTransfer={() => setForm('transfer')}
           />
@@ -262,10 +260,10 @@ function Main() {
           </Suspense>
         )}
         {tab === 'settings' && (
-          <Settings key={settingsSection ?? 'menu'} initial={settingsSection} theme={theme} toggleTheme={toggleTheme} onShared={sharedEnabled ? () => setTab('shared') : undefined} />
+          <Settings key={settingsSection ?? 'menu'} initial={settingsSection} theme={theme} onShared={sharedEnabled ? () => setTab('shared') : undefined} />
         )}
       </main>
-      {tab === 'home' && tourRun > 0 && !form && <Tour key={tourRun} id="home" steps={homeTour(hasCard)} />}
+      {tab === 'home' && tourRun > 0 && !form && <Tour key={tourRun} id="home3" steps={homeTour} />}
       {chat && <ChatSheet onClose={() => setChat(false)} />}
       {form && (
         <TxForm

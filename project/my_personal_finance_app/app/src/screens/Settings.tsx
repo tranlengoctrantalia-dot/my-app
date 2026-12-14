@@ -11,7 +11,8 @@ import { DriveCard } from '../sync/DriveCard';
 import { useDriveSync } from '../sync/DriveSync';
 import { AccountForm, CategoryForm, accountKinds } from '../components/Manage';
 import { Art, CatBadge, Icon, type IconName } from '../components/icons';
-import { LookPicker } from '../components/LookPicker';
+import { Personalize } from '../components/Personalize';
+import type { ThemeMode } from '../theme';
 import { RecurringSection } from './Recurring';
 import { MigrateCard } from '../components/MigrateCard';
 import { LockSection, RemindSection } from './Security';
@@ -33,7 +34,7 @@ const menuGroups: { title: string; ids: Section[] }[] = [
   { title: L.settings.groups.data, ids: ['account', 'data', 'ai', 'help'] },
 ];
 
-export function Settings({ initial, theme, toggleTheme, onShared }: { initial?: Section; theme: string; toggleTheme: () => void; onShared?: () => void }) {
+export function Settings({ initial, theme, onShared }: { initial?: Section; theme: [ThemeMode, (m: ThemeMode) => void]; onShared?: () => void }) {
   const { data } = useStore();
   const { session } = useDriveSync();
   const [section, setSection] = useState<Section | null>(initial ?? null);
@@ -89,15 +90,7 @@ export function Settings({ initial, theme, toggleTheme, onShared }: { initial?: 
         </button>
         {section === 'account' && <AccountSection />}
         {section === 'help' && <Guide />}
-        {section === 'look' && (
-          <Card>
-            <label className="switch-row">
-              <span>{L.nav.darkMode}</span>
-              <input type="checkbox" checked={theme === 'dark'} onChange={toggleTheme} />
-            </label>
-            <LookPicker />
-          </Card>
-        )}
+        {section === 'look' && <Personalize theme={theme} />}
         {section === 'remind' && <RemindSection />}
         {section === 'lock' && <LockSection />}
         {section === 'money' && <MoneySection />}

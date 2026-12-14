@@ -19,6 +19,7 @@ import { Rich, t } from '../i18n';
 import { AmountDisplay, Keypad } from './Keypad';
 import { budgetImpact, budgetRoom } from '../domain/coach';
 import { dayPace } from '../domain/canbuy';
+import { modulesOf, showInstallments } from '../domain/modules';
 
 const T = L.txForm;
 const formTour: TourStep[] = [
@@ -159,6 +160,8 @@ export function TxForm({
   const canRepeat = !tx && !draft && (kind === 'expense' || income);
   // Cách chia + chia với những ai (nhiều người được).
   const initSplit = tx ? inferSplit(tx, data.settings) : undefined;
+  // Cá nhân hoá: tắt Chia tiền / Trả góp thì ẩn ở khoản mới; khoản cũ đang có chia / góp vẫn hiện đủ để sửa.
+  const splitUi = modulesOf(data).split || !!(tx && splitsOf(tx).length) || fillSplit;
   const [mode, setModeState] = useState<string>(initSplit?.mode ?? (fillSplit ? CUSTOM : 'me'));
   const [modeTouched, setModeTouched] = useState(fillSplit);
   // Mặc định: nhóm người của lần chia gần nhất.
@@ -204,7 +207,12 @@ export function TxForm({
   const splitOn = !plain && mode !== 'me' && (mode === CUSTOM || (preset?.other ?? 0) > 0);
   // Trả góp: công tắc luôn hiện với khoản chi; không quẹt thẻ thì mờ đi kèm lý do. Có chia tiền vẫn được (giữ phần người khác nợ).
   const isCard = data.accounts.find((a) => a.id === accountId)?.kind === 'credit';
-  const canInst = kind === 'expense' && !draft && (!fill || (!fill.toAccountId && !fill.source)) && (!tx || (!tx.kind && !tx.installmentId));
+  const canInst =
+    kind === 'expense' &&
+    !draft &&
+    (showInstallments(data) || !!initialInstallment || !!fill?.months) &&
+    (!fill || (!fill.toAccountId && !fill.source)) &&
+    (!tx || (!tx.kind && !tx.installmentId));
   const instBlock = !isCard ? T.instNeedCard : undefined;
   const [instOn, setInstOn] = useState(!!initialInstallment || !!fill?.months);
   const [term, setTerm] = useState(fill?.months ?? 0);
@@ -657,7 +665,7 @@ export function TxForm({
                   onClick={() => {
                     setCategoryId(c.id);
                     // Khoản mới: chọn sẵn cách chia đã dùng lần gần nhất cho danh mục này (nếu chưa tự chọn).
-                    if (!tx && !modeTouched) setModeState(lastSplit(c.id));
+                    if (!tx && !modeTouched && splitUi) setModeState(lastSplit(c.id));
                   }}
                   style={{ '--c': catColor(c.id, c) } as React.CSSProperties}
                 >
@@ -731,7 +739,7 @@ export function TxForm({
           </Section>
         )}
 
-        {more && !plain && (
+        {more && !plain && splitUi && (
           <Section
             label={T.splitLabel}
             action={

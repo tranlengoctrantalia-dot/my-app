@@ -16,6 +16,7 @@ import { cardReserves } from '../domain/reserve';
 import { CardReserveCard } from '../components/Reserve';
 import { InstallmentRow } from '../components/InstallmentRow';
 import { InstallmentChart } from '../components/InstallmentChart';
+import { showInstallments } from '../domain/modules';
 import { todayISO } from '../domain/calc';
 
 export function CardStatement({
@@ -237,6 +238,7 @@ export function CardStatement({
         </Card>
       )}
 
+      {showInstallments(data) && (
       <Card
         title={L.card.installments}
         action={
@@ -258,6 +260,7 @@ export function CardStatement({
           </ul>
         )}
       </Card>
+      )}
 
       {!all && (
         <button className="link recon-link" onClick={() => setReconciling(true)}>
