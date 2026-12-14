@@ -15,8 +15,9 @@ import type { Account, PeriodKey, Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
 import { WalletSheet } from '../components/Wallets';
 import { Info, Sheet } from '../components/ui';
-import { PayPlanSheet, flowName } from '../components/PayPlan';
+import { PayPlanSheet, flowName, forecastName } from '../components/PayPlan';
 import { cashflow } from '../domain/cashflow';
+import { atLeastNext, forecast } from '../domain/forecast';
 import { endOfMonthParts, todoList, todoTone, type Todo } from '../domain/home';
 import { PaySheet, SpendSheet } from '../components/Reserve';
 import type { CardReserve } from '../domain/reserve';
@@ -156,6 +157,8 @@ export function Overview({
   const budgetRows = (pinned.length ? pinned : [...flex].sort((a, b) => b.limit - a.limit)).slice(0, 4);
   const recent = [...txInPeriod(data, period)].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
 
+  const heroFc = sp.amount <= 0 ? forecast(data, todayISO(), atLeastNext(todayISO())) : undefined;
+
   return (
     <div className="stack home today">
       <DriveBanner onOpen={() => go('settings')} />
@@ -180,7 +183,13 @@ export function Overview({
         </button>
         {sp.amount <= 0 && (
           <button className="today-hero__balance" onClick={() => setBalanceOpen(true)}>
-            {T.balance}
+            {heroFc?.firstShort && heroFc.worstShort
+              ? tr(T.balanceShort, { date: dm(heroFc.firstShort.date), amount: money(heroFc.worstShort.amount) })
+              : sp.limitedBy === 'budget'
+                ? T.balanceBudget
+                : sp.amount < 0
+                  ? tr(T.balanceCash, { amount: money(-sp.amount) })
+                  : T.balance}
             <Icon name="right" size={16} />
           </button>
         )}
@@ -540,18 +549,38 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
   const owed = owedIncoming(data, today).reduce((a, x) => a + x.amount, 0);
   const pendingRefund = data.transactions.filter((x) => !x.cancelled && x.refund?.status === 'pending').reduce((a, x) => a + (x.refund?.amount ?? 0), 0);
   const items: { key: string; title: string; sub: string; run?: () => void; tone?: string }[] = [];
-  if (sp.shortage)
-    items.push({ key: 'short', title: tr(C.whyShort, { amount: money(sp.shortage.amount), date: dm(sp.shortage.date), cause: flowName(sp.shortage.cause, data.settings) }), sub: C.planSub, run: () => go('plan'), tone: 'risk' });
-  else items.push({ key: 'why', title: sp.limitedBy === 'budget' ? C.whyBudget : C.whyCash, sub: '' });
+  // Đầu sheet: nguyên nhân + số tiền cần cân đối; sau đó mới tới các hướng xử lý (kèm số tiền).
+  // Cùng bộ dự báo với "Mua được không" (tới hết tháng sau): thiếu lần đầu và thiếu nhiều nhất tách riêng.
+  const fc = forecast(data, today, atLeastNext(today));
+  const first = fc.firstShort;
+  const worst = fc.worstShort;
+  const why = first
+    ? tr(C.whyShort, { amount: money(first.amount), date: dm(first.date), cause: forecastName(first.cause, data.settings) })
+    : sp.limitedBy === 'budget'
+      ? C.whyBudget
+      : C.whyCash;
+  const need = worst ? worst.amount : Math.max(0, -sp.amount);
+  if (first) items.push({ key: 'short', title: C.plan, sub: C.planSub, run: () => go('plan'), tone: 'risk' });
   if (sal.status === 'unconfirmed' || sal.status === 'pendingUnknown')
     items.push({ key: 'salary', title: tr(C.salary, { m: Number(sal.date.slice(5, 7)) }), sub: tr(C.salarySub, { amount: money(sal.rest) }), run: () => go('salary') });
   if (owed > 0) items.push({ key: 'owed', title: tr(C.owed, { amount: money(owed) }), sub: C.owedSub, run: () => go('split') });
   if (sp.saving > 0) items.push({ key: 'saving', title: C.saving, sub: tr(C.savingSub, { amount: money(sp.saving) }), run: () => go('budget') });
   if (pendingRefund > 0) items.push({ key: 'refund', title: tr(C.refund, { amount: money(pendingRefund) }), sub: C.refundSub, run: () => go('card') });
-  // Dòng thiếu tiền ở đầu đã mở Kế hoạch trả; không thiếu thì gợi ý xem lại ngân sách.
-  if (!sp.shortage) items.push({ key: 'budget', title: C.budget, sub: C.budgetSub, run: () => go('budget') });
+  // Thiếu tiền đã có dòng Kế hoạch trả; không thiếu thì gợi ý xem lại ngân sách.
+  if (!first) items.push({ key: 'budget', title: C.budget, sub: C.budgetSub, run: () => go('budget') });
   return (
     <Sheet title={C.title} info={C.info} onClose={onClose}>
+      <div className={`balance-head ${first ? 'balance-head--risk' : ''}`}>
+        <small>{C.cause}</small>
+        <b>{why}</b>
+        {first && worst && worst.date !== first.date && <span>{tr(C.worst, { amount: money(worst.amount), date: dm(worst.date) })}</span>}
+        {need > 0 && (
+          <p>
+            {C.need} <b className="num">{money(need)}</b>
+          </p>
+        )}
+      </div>
+      <h3 className="balance-sub">{C.ways}</h3>
       <ul className="todo balance-list">
         {items.map((x) => (
           <li key={x.key} className={`todo__row todo__row--${x.tone ?? (x.run ? 'warn' : 'info')}`}>
@@ -578,6 +607,13 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
 function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endOfMonthParts>; sal: SalaryState; onSalary: () => void; onClose: () => void }) {
   const S = T.eomSheet;
   const SS = L.today.salary;
+  const { data } = useStore();
+  const today = todayISO();
+  const next = shiftPeriod(monthOf(today), 1);
+  // Thẻ quẹt tháng này (sau ngày chốt) và trả góp: đến hạn tháng sau, không trừ vào cuối tháng này — chỉ để biết.
+  const nextDue = forecast(data, today, next)
+    .flows.filter((f) => f.month === next && f.out && (f.kind === 'card' || f.kind === 'installment'))
+    .reduce((a, f) => a + f.amount, 0);
   const asked = sal.status === 'unconfirmed' || sal.status === 'pending' || sal.status === 'pendingUnknown' || sal.status === 'inBalance' || sal.status === 'none' || !!sal.note;
   const state =
     sal.status === 'unconfirmed'
@@ -628,6 +664,17 @@ function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endO
           <div className="eom__row">
             <dt>{tr(S.salaryIf, { amount: money(sal.rest) })}</dt>
             <dd className={`num ${eom.total + sal.rest < 0 ? 'neg' : ''}`}>{money(eom.total + sal.rest)}</dd>
+          </div>
+        </dl>
+      )}
+      {nextDue > 0 && (
+        <dl className="ledger eom eom--if">
+          <div className="eom__row">
+            <dt>
+              {S.nextDue}
+              <Info>{S.nextDueInfo}</Info>
+            </dt>
+            <dd className="num">{money(nextDue)}</dd>
           </div>
         </dl>
       )}

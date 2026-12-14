@@ -12,7 +12,7 @@ export const BUFFER_GOAL = 'buffer';
 const BUFFER_MONTHS = 12;
 
 /** Ngân sách tháng `month`; chưa đặt thì lấy tháng gần nhất trước đó (lương, cố định thường giống nhau). */
-function budgetOf(data: AppData, month: PeriodKey): Budget | undefined {
+export function budgetOf(data: AppData, month: PeriodKey): Budget | undefined {
   return data.budgets.filter((b) => b.period <= month).sort((a, b) => b.period.localeCompare(a.period))[0];
 }
 

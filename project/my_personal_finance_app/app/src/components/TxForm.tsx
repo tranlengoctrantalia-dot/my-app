@@ -18,6 +18,7 @@ import { CARD_PAY, INSTALLMENT, installmentMatch } from '../domain/insights';
 import { Rich, t } from '../i18n';
 import { AmountDisplay, Keypad } from './Keypad';
 import { budgetImpact, budgetRoom } from '../domain/coach';
+import { dayPace } from '../domain/canbuy';
 
 const T = L.txForm;
 const formTour: TourStep[] = [
@@ -243,6 +244,8 @@ export function TxForm({
   // Cố vấn theo Ngân sách: danh mục còn bao nhiêu, chi linh hoạt cả tháng còn bao nhiêu sau khoản này.
   const effect = kind === 'expense' && !inst && amount > 0 && categoryId ? budgetImpact(data, categoryId, myShare, date, tx) : undefined;
   const effectNeg = (effect?.catLeft ?? 0) < 0 || (effect?.flexLeft ?? 0) < 0;
+  // Vượt bình quân chi/ngày của danh mục: chỉ tham khảo, không chặn, không đổi màu đỏ.
+  const pace = effect && !tx && !effectNeg ? dayPace(data, todayISO(), categoryId, myShare, date) : undefined;
   const nameOf = (id: string) => personName(data.settings, id);
   const oneName = chosen.length === 1 ? nameOf(chosen[0]) : undefined;
   const valid = transfer
@@ -563,6 +566,12 @@ export function TxForm({
             ]
               .filter(Boolean)
               .join(' · ')}
+          </p>
+        )}
+
+        {pace && pace.over > 0 && (
+          <p className="hint muted">
+            {t(L.buy.pace, { cat: cats.find((c) => c.id === categoryId)?.name ?? '', allowance: money(pace.allowance), over: money(pace.over) })}
           </p>
         )}
 

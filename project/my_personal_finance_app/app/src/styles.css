@@ -4981,6 +4981,7 @@ body:has(.pick-bar) .bot {
   white-space: nowrap;
 }
 .buy-res__table th:first-child {
+  width: 38%;
   text-align: left;
   white-space: normal;
   color: var(--muted);
@@ -5001,16 +5002,56 @@ body:has(.pick-bar) .bot {
   font-weight: 600;
   font-size: 14px;
 }
-.buy-res__months li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 0 10px;
-  padding: 6px 0;
-  font-size: 14px;
-  border-bottom: 1px solid var(--line);
+.buy-res__table td small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
 }
-.buy-res__months small {
-  grid-column: 1 / -1;
+.buy-res__table--months {
+  font-size: 13px;
+}
+.buy-res__table--months th:first-child {
+  width: 22%;
+}
+.buy-res__table--months thead th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+.buy-res__table--months td.num {
+  padding-left: 8px;
+}
+.buy-res__pace {
+  font-size: 13px;
+}
+
+/* Xem cách cân đối: nguyên nhân + số cần cân đối trước, hướng xử lý sau */
+.balance-head {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.balance-head--risk {
+  border-color: color-mix(in srgb, var(--neg) 45%, transparent);
+}
+.balance-head small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.balance-head p {
+  margin: 2px 0 0;
+}
+.balance-head p b {
+  font-size: 20px;
+  color: var(--neg);
+}
+.balance-sub {
+  margin: 14px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 /* Hỏi lương: chọn ngày dự kiến */

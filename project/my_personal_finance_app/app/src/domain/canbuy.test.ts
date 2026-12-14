@@ -9,8 +9,8 @@ import type { AppData, Transaction } from './types';
 
 const TODAY = '2026-12-14';
 
-/** Thẻ A chốt 1, hạn 16 (kỳ đang quẹt 12 → hạn 16/01). Ngân sách: ăn uống 500k, mua sắm 2tr, cố định 3tr. */
-function base(cash: number, extra: Partial<AppData> = {}): AppData {
+/** Thẻ A chốt 1, hạn 16 (kỳ đang quẹt 12 → hạn 16/01). Ngân sách mỗi tháng: lương 10tr ngày 25, ăn uống 500k, mua sắm 2tr, cố định 3tr. */
+function base(cash: number, extra: Partial<AppData> = {}, income = 10_000_000): AppData {
   const d = { ...starterData(), setupPending: undefined } as AppData;
   d.settings = { ...d.settings, cutoffDay: 8, dueDay: 25, salaryDay: 25, cashOnHand: 0 };
   d.accounts = [
@@ -20,7 +20,7 @@ function base(cash: number, extra: Partial<AppData> = {}): AppData {
   d.budgets = [
     {
       period: '2026-12',
-      income: 0,
+      income,
       lines: [
         { categoryId: 'food', limit: 500_000 },
         { categoryId: 'shopping', limit: 2_000_000 },
@@ -52,8 +52,8 @@ describe('Mua được không — 8 tình huống', () => {
     const r = canBuy(d, TODAY, { amount: 50_000, categoryId: 'food', accountId: 'bank' });
     expect(r.before.catLeft).toBe(415_000);
     expect(r.after.catLeft).toBe(365_000);
-    expect(r.before.shortage).toBeUndefined();
-    expect(r.after.shortage).toMatchObject({ date: '2026-12-16', amount: 25_000 });
+    expect(r.before.firstShort).toBeUndefined();
+    expect(r.after.firstShort).toMatchObject({ date: '2026-12-16', amount: 25_000 });
     expect(r).toMatchObject({ verdict: 'no', reason: 'short' });
   });
 
@@ -104,7 +104,7 @@ describe('Mua được không — 8 tình huống', () => {
     const a = canBuy(withRefund, TODAY, { amount: 100_000, categoryId: 'food', accountId: 'bank' });
     const b = canBuy(without, TODAY, { amount: 100_000, categoryId: 'food', accountId: 'bank' });
     expect(a.after.spendable).toBe(b.after.spendable);
-    expect(a.after.shortage).toEqual(b.after.shortage);
+    expect(a.after.firstShort).toEqual(b.after.firstShort);
     expect(a.verdict).toBe(b.verdict);
   });
 
@@ -118,11 +118,11 @@ describe('Mua được không — 8 tình huống', () => {
       tx('the', '2026-11-20', 800_000, { accountId: 'cc', categoryId: 'shopping' }),
     ];
     const r = canBuy(d, TODAY, { amount: 300_000, categoryId: 'shopping', accountId: 'bank' });
-    expect(r.before.shortage).toBeUndefined();
-    expect(r.after.shortage).toMatchObject({ date: '2026-12-16', amount: 200_000 });
+    expect(r.before.firstShort).toBeUndefined();
+    expect(r.after.firstShort).toMatchObject({ date: '2026-12-16', amount: 200_000 });
     expect(r.verdict).toBe('no');
     // Nếu Lan trả đúng hẹn thì đủ.
-    expect(r.after.shortageIfPromised).toBeUndefined();
+    expect(r.after.ifPromisedShort).toBeUndefined();
   });
 
   it('6b. Không ai hẹn trả → kịch bản hẹn trả giống như thường (không báo "nếu trả đúng hẹn thì đủ")', () => {
@@ -130,7 +130,7 @@ describe('Mua được không — 8 tình huống', () => {
     d.budgets[0].lines = d.budgets[0].lines.filter((l) => l.categoryId !== 'family');
     d.transactions = [tx('the', '2026-10-20', 400_000, { accountId: 'cc', categoryId: 'shopping' })];
     const r = canBuy(d, TODAY, { amount: 50_000, categoryId: 'food', accountId: 'bank' });
-    expect(r.after.shortageIfPromised).toEqual(r.after.shortage);
+    expect(r.after.ifPromisedShort).toEqual(r.after.firstShort);
   });
 
   it('7. Người không dùng thẻ → không có lựa chọn thẻ, không trả góp', () => {
@@ -149,20 +149,20 @@ describe('Mua được không — 8 tình huống', () => {
     d.budgets[0].lines = d.budgets[0].lines.filter((l) => l.categoryId !== 'family');
     d.transactions = [tx('the', '2026-10-20', 400_000, { accountId: 'cc', categoryId: 'shopping' })];
     const r = canBuy(d, TODAY, { amount: 50_000, categoryId: 'food', accountId: 'bank' });
-    expect(r.before.shortage).toMatchObject({ date: TODAY, amount: 300_000 });
-    expect(r.after.shortage).toMatchObject({ date: TODAY, amount: 350_000 });
+    expect(r.before.firstShort).toMatchObject({ date: TODAY, amount: 300_000 });
+    expect(r.after.firstShort).toMatchObject({ date: TODAY, amount: 350_000 });
     expect(r).toMatchObject({ verdict: 'no', reason: 'shortWorse' });
     expect([r.before.deficit, r.after.deficit]).toEqual([300_000, 350_000]);
   });
 
-  it('8b. Đã thiếu, mua trả góp bằng thẻ → mức thiếu nhiều nhất tăng theo kỳ góp đầu (hạn thẻ sau này)', () => {
+  it('8b. Đang thiếu hôm nay, trả góp kỳ đầu hạn 16/01 (sau lương 25/12) → không làm thiếu thêm, nhưng vẫn đỏ vì đang thiếu', () => {
     const d = base(100_000);
     d.budgets[0].lines = d.budgets[0].lines.filter((l) => l.categoryId !== 'family');
     d.transactions = [tx('the', '2026-10-20', 400_000, { accountId: 'cc', categoryId: 'shopping' })];
     const r = canBuy(d, TODAY, { amount: 1_200_000, categoryId: 'shopping', accountId: 'cc', months: 12 });
-    expect(r.before.shortage?.amount).toBe(r.after.shortage?.amount);
-    expect(r.after.deficit - r.before.deficit).toBe(100_000);
-    expect(r.reason).toBe('shortWorse');
+    expect(r.before.firstShort?.amount).toBe(r.after.firstShort?.amount);
+    expect(r.after.deficit).toBe(r.before.deficit);
+    expect(r).toMatchObject({ verdict: 'no', reason: 'shortWorse' });
   });
 
   it('vượt ngân sách danh mục nhưng đủ tiền bắt buộc → Cân nhắc, không phải Chưa nên mua', () => {
@@ -177,5 +177,58 @@ describe('Mua được không — 8 tình huống', () => {
     const snap = JSON.stringify(d);
     canBuy(d, TODAY, { amount: 600_000, categoryId: 'food', accountId: 'cc', months: 6 });
     expect(JSON.stringify(d)).toBe(snap);
+  });
+});
+
+describe('3b.1 — dự báo nhiều tháng, tách ngày thiếu đầu tiên / lớn nhất', () => {
+  it('Tèo: tiền 4,5tr, cố định 3tr/tháng, thu nhập 0, trả góp 12tr / 12 tháng → không được xanh', () => {
+    const d = base(4_500_000, {}, 0);
+    d.budgets[0].lines = [{ categoryId: 'family', limit: 3_000_000 }];
+    const r = canBuy(d, TODAY, { amount: 12_000_000, categoryId: 'shopping', accountId: 'cc', months: 12 });
+    expect(r.verdict).not.toBe('ok');
+    expect(r.verdict).toBe('no');
+    // Dự báo đủ dài tới kỳ góp cuối (kỳ 12/2027, hạn 16/12/2027).
+    expect(r.until).toBe('2027-12');
+    expect(r.monthly).toHaveLength(12);
+    // Tháng 1: 4,5tr − 3tr (12/2026) − 3tr (1/2027) → thiếu từ 01/01 (cố định), chưa có khoản mua đã thiếu.
+    expect(r.before.firstShort).toMatchObject({ date: '2027-01-01' });
+    expect(r.after.deficit).toBeGreaterThan(r.before.deficit);
+  });
+
+  it('cùng khoản trả góp, có lương 10tr/tháng → trả đủ 12 kỳ, không thiếu ngày nào → Mua được', () => {
+    const d = base(4_500_000);
+    d.budgets[0].lines = [{ categoryId: 'family', limit: 3_000_000 }];
+    const r = canBuy(d, TODAY, { amount: 12_000_000, categoryId: 'shopping', accountId: 'cc', months: 12 });
+    expect(r.after.firstShort).toBeUndefined();
+    expect(r.verdict).toBe('ok');
+    expect(r.monthly!.every((m) => m.end !== undefined && m.end > 0)).toBe(true);
+  });
+
+  it('ngày thiếu đầu tiên và ngày thiếu lớn nhất tách riêng, mỗi số đi với đúng ngày của nó', () => {
+    // Tiền 100k; thẻ quá hạn 400k (hôm nay, thiếu 300k); kỳ 12 hạn 16/12 thêm 1tr (thiếu 1,3tr) ; lương 25/12.
+    const d = base(100_000);
+    d.budgets[0].lines = [];
+    d.transactions = [tx('a', '2026-10-20', 400_000, { accountId: 'cc' }), tx('b', '2026-11-20', 1_000_000, { accountId: 'cc' })];
+    const r = canBuy(d, TODAY, { amount: 10_000, categoryId: 'food', accountId: 'bank' });
+    expect(r.before.firstShort).toMatchObject({ date: TODAY, amount: 300_000 });
+    expect(r.before.worstShort).toMatchObject({ date: '2026-12-16', amount: 1_300_000 });
+  });
+
+  it('quẹt thẻ 50k: cuối tháng không giảm (tiền chưa ra khỏi tài khoản) nhưng nghĩa vụ tháng sau tăng đúng 50k', () => {
+    const d = base(10_000_000);
+    const r = canBuy(d, TODAY, { amount: 50_000, categoryId: 'food', accountId: 'cc' });
+    // Ngân sách ăn tiêu đã coi như tiêu hết nên phần 50k này không trừ thêm; tiền ra khi trả thẻ (16/01).
+    expect(r.after.endOfMonth - r.before.endOfMonth).toBe(50_000);
+    expect(r.after.nextMonthDue - r.before.nextMonthDue).toBe(50_000);
+    // Cộng cả hai thì không đổi: không cộng trùng, không mất.
+    expect(r.after.endOfMonth - r.after.nextMonthDue).toBe(r.before.endOfMonth - r.before.nextMonthDue);
+  });
+
+  it('cảnh báo vượt bình quân ngày chỉ để tham khảo, không đổi kết luận', () => {
+    const d = base(10_000_000);
+    // Ăn uống 500k, còn 18 ngày (14→31/12) → bình quân ~27k/ngày. Mua 100k → vượt.
+    const r = canBuy(d, TODAY, { amount: 100_000, categoryId: 'food', accountId: 'bank' });
+    expect(r.pace).toMatchObject({ allowance: 27_000, over: 73_000 });
+    expect(r.verdict).toBe('ok');
   });
 });

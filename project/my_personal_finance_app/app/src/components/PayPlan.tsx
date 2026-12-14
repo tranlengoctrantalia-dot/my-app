@@ -1,3 +1,4 @@
+import type { ForecastFlow } from '../domain/forecast';
 import { Fragment, useState } from 'react';
 import { todayISO } from '../domain/calc';
 import { cashflow, type Flow } from '../domain/cashflow';
@@ -20,6 +21,13 @@ export function flowName(f: Flow, people: Parameters<typeof personName>[0]) {
   if (f.kind === 'saving') return t(P.flowSaving, { name: f.label });
   if (f.kind === 'promise') return t(P.flowPromise, { name: personName(people, f.person) });
   return f.label;
+}
+
+/** Tên khoản trong dự báo nhiều tháng (thêm chi ăn tiêu theo ngân sách, trả góp). */
+export function forecastName(f: ForecastFlow, people: Parameters<typeof personName>[0]) {
+  if (f.kind === 'flex') return L.buy.causeFlex;
+  if (f.kind === 'installment') return t(L.buy.causeInst, { card: f.label });
+  return flowName(f as Flow, people);
 }
 
 /**

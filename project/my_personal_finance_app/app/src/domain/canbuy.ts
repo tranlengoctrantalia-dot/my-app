@@ -10,8 +10,9 @@
  * - 🟡 Cân nhắc: đủ tiền bắt buộc nhưng vượt ngân sách danh mục / ngân sách ăn tiêu / trần quẹt / ảnh hưởng để dành.
  * - 🟢 Mua được: còn lại.
  */
-import { budgetReport, cardSettings, installmentPayment, monthOf, periodInfo, periodOf, shiftPeriod, statement } from './calc';
+import { budgetReport, cardSettings, installmentAmount, installmentPayment, live, monthOf, monthRange, periodInfo, periodOf, shiftPeriod, statement, sum } from './calc';
 import { cashflow, type Shortage } from './cashflow';
+import { atLeastNext, forecast, type ForecastMonth, type ShortPoint } from './forecast';
 import { budgetRoom } from './coach';
 import type { Account, AppData, ISODate, PeriodKey, Transaction } from './types';
 
@@ -28,20 +29,27 @@ export interface BuyInput {
 export interface BuySide {
   /** Có thể chi hôm nay. */
   spendable: number;
-  /** Ngày đầu tiên thiếu tiền khoản bắt buộc (nếu có). */
-  shortage?: Shortage;
-  /** Thiếu nhiều nhất trên cả dòng tiền khoản bắt buộc (gồm hạn thẻ sau này); 0 = không thiếu ngày nào. */
+  /** Ngày đầu tiên thiếu tiền khoản bắt buộc (dự báo nhiều tháng, gồm lương / cố định các tháng sau). */
+  firstShort?: ShortPoint;
+  /** Ngày thiếu nhiều nhất — ngày và số tiền đi cùng nhau, có thể khác ngày đầu tiên. */
+  worstShort?: ShortPoint;
+  /** Thiếu nhiều nhất (0 = không thiếu ngày nào trong thời gian dự báo). */
   deficit: number;
-  /** Có thiếu nếu người đã hẹn trả lại tiền trả đúng hẹn (kịch bản riêng). */
-  shortageIfPromised?: Shortage;
+  /** Kịch bản riêng: nếu người đã hẹn trả lại tiền trả đúng hẹn. */
+  ifPromisedShort?: ShortPoint;
   savingShort?: Shortage;
   /** Ngân sách danh mục còn (undefined = danh mục chưa đặt ngân sách). */
   catLeft?: number;
   /** Ngân sách ăn tiêu cả tháng còn. */
   flexLeft?: number;
-  /** Trần quẹt kỳ đang chạy còn (chỉ thẻ có đặt trần). */
+  /** Hạn mức chi tự đặt của thẻ, kỳ đang chạy còn (chỉ thẻ có đặt). */
   capLeft?: number;
+  /** Tiền thực tế cuối tháng này (tiền chưa ra khỏi tài khoản thì vẫn còn). */
   endOfMonth: number;
+  /** Nghĩa vụ thẻ + trả góp đến hạn tháng sau. */
+  nextMonthDue: number;
+  /** Số dư cuối từng tháng trong thời gian dự báo. */
+  months: ForecastMonth[];
 }
 
 export type BuyReason = 'short' | 'shortWorse' | 'cap' | 'cat' | 'flex' | 'saving' | 'ok';
@@ -55,8 +63,36 @@ export interface BuyResult {
   card: boolean;
   /** Hạn trả kỳ sao kê chứa khoản này (thẻ). */
   due?: ISODate;
-  /** Trả góp: từng tháng góp bao nhiêu, ngân sách tháng đó dư / thiếu bao nhiêu sau khi góp. */
-  monthly?: { period: PeriodKey; due: ISODate; amount: number; mine: number; room?: number }[];
+  /**
+   * Trả góp: từng kỳ góp bao nhiêu; `room` = ngân sách tháng đó dư / lố sau khi góp (kế hoạch);
+   * `end` = tiền cuối tháng đến hạn (dòng tiền dự kiến). Hai số khác nhau: ngân sách là kế hoạch chi, tiền là số dư thật + dự kiến.
+   */
+  monthly?: { period: PeriodKey; due: ISODate; amount: number; mine: number; room?: number; end?: number }[];
+  /** Dự báo tới tháng nào. */
+  until: PeriodKey;
+  /** Bình quân ngày (tham khảo, không đổi kết luận). */
+  pace?: DayPace;
+}
+
+export interface DayPace {
+  /** Mức chi bình quân hôm nay của danh mục = (còn lại + đã chi hôm nay) ÷ số ngày còn lại. */
+  allowance: number;
+  /** Vượt bình quân hôm nay bao nhiêu sau khoản này (> 0 mới cảnh báo). */
+  over: number;
+}
+
+/** Bình quân ngày của danh mục ăn tiêu (tham khảo): chỉ khi danh mục có ngân sách. */
+export function dayPace(data: AppData, today: ISODate, categoryId: string, mine: number, date: ISODate = today): DayPace | undefined {
+  if (mine <= 0 || data.categories.find((c) => c.id === categoryId)?.kind !== 'spend') return undefined;
+  const month = monthOf(date);
+  if (month !== monthOf(today)) return undefined;
+  const row = budgetReport(data, month).rows.find((x) => x.categoryId === categoryId);
+  if (!row || row.limit <= 0) return undefined;
+  const end = monthRange(month).end;
+  const daysLeft = Math.round((Date.parse(end) - Date.parse(today)) / 86_400_000) + 1;
+  const spentToday = sum(live(data).filter((t) => !t.kind && t.categoryId === categoryId && t.date === today).map((t) => t.myShare));
+  const allowance = Math.max(0, Math.floor((row.remaining + spentToday) / daysLeft / 1000) * 1000);
+  return { allowance, over: spentToday + mine - allowance };
 }
 
 const BUY_ID = '__buy';
@@ -105,7 +141,7 @@ export function withPurchase(data: AppData, today: ISODate, x: BuyInput): AppDat
   return { ...data, transactions: [...data.transactions, tx] };
 }
 
-function side(data: AppData, today: ISODate, x: BuyInput): BuySide {
+function side(data: AppData, today: ISODate, x: BuyInput, until: PeriodKey): BuySide {
   const sp = cashflow(data, today);
   const month = monthOf(today);
   const r = budgetReport(data, month);
@@ -116,35 +152,36 @@ function side(data: AppData, today: ISODate, x: BuyInput): BuySide {
     const run = statement(data, periodOf(today, cardSettings(data, acc.id).cutoffDay), acc.id);
     capLeft = acc.spendCap - (run.purchases + run.refunds);
   }
-  let bal = sp.cash - sp.setAway;
-  let min = 0;
-  for (const f of sp.flows) {
-    if (f.kind === 'saving' || f.kind === 'promise') continue;
-    bal += f.out ? -f.amount : f.amount;
-    min = Math.min(min, bal);
-  }
+  const fc = forecast(data, today, until);
+  const next = shiftPeriod(month, 1);
+  const promised = sp.promised.length ? forecast(data, today, until, { withPromised: true }).firstShort : fc.firstShort;
   return {
     spendable: Math.max(0, sp.amount),
-    deficit: -min,
-    shortage: sp.shortage,
-    // Không ai hẹn trả (chưa tới hẹn) thì kịch bản = như thường.
-    shortageIfPromised: sp.promised.length ? sp.shortageIfPromised : sp.shortage,
+    firstShort: fc.firstShort,
+    worstShort: fc.worstShort,
+    deficit: fc.worstShort?.amount ?? 0,
+    ifPromisedShort: promised,
     savingShort: sp.savingShort,
     catLeft: row?.remaining,
     flexLeft: sp.budgetLeft,
     capLeft,
     endOfMonth: sp.endOfMonth,
+    nextMonthDue: sum(fc.flows.filter((f) => f.month === next && f.out && (f.kind === 'card' || f.kind === 'installment')).map((f) => f.amount)),
+    months: fc.months,
   };
 }
 
 export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
   const sim = withPurchase(data, today, x);
-  const before = side(data, today, x);
-  const after = side(sim, today, x);
   const card = canInstall(data, x.accountId);
   const cs = card ? cardSettings(data, x.accountId) : undefined;
   const period = cs ? periodOf(today, cs.cutoffDay) : undefined;
   const due = cs && period ? periodInfo(period, cs).due : undefined;
+  // Dự báo đủ dài để thấy kỳ trả cuối cùng của khoản mua (trả góp: hết thời hạn), tối thiểu tới hết tháng sau.
+  const instTerm = card && x.months && x.months > 1 && cs && period ? periodInfo(shiftPeriod(period, x.months - 1), cs).due : undefined;
+  const until = atLeastNext(today, instTerm ?? due);
+  const before = side(data, today, x, until);
+  const after = side(sim, today, x, until);
 
   let monthly: BuyResult['monthly'];
   const inst = sim.installments.find((i) => i.id === BUY_ID);
@@ -153,21 +190,24 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
     monthly = Array.from({ length: inst.months ?? 0 }, (_, i) => {
       const p = shiftPeriod(inst.firstPeriod, i);
       const room = budgetRoom(sim, p);
+      const due = periodInfo(p, cs).due;
       return {
         period: p,
-        due: periodInfo(p, cs).due,
-        amount: inst.monthly,
-        mine: Math.round(inst.monthly * share),
+        due,
+        amount: installmentAmount(inst, p),
+        mine: Math.round(installmentAmount(inst, p) * share),
         room: room.income > 0 ? room.room - room.flexPlanned : undefined,
+        end: after.months.find((m) => m.month === monthOf(due))?.end,
       };
     });
   }
 
   let verdict: BuyResult['verdict'] = 'ok';
   let reason: BuyReason = 'ok';
-  if (after.shortage) {
+  // Đỏ: bất kỳ ngày nào trong thời gian dự báo (trả góp: hết các kỳ) thiếu tiền khoản bắt buộc.
+  if (after.firstShort) {
     verdict = 'no';
-    reason = before.shortage ? 'shortWorse' : 'short';
+    reason = before.firstShort ? 'shortWorse' : 'short';
   } else if (after.capLeft !== undefined && after.capLeft < 0) {
     verdict = 'consider';
     reason = 'cap';
@@ -181,5 +221,6 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
     verdict = 'consider';
     reason = 'saving';
   }
-  return { before, after, verdict, reason, card, due, monthly };
+  const pace = card && x.months && x.months > 1 ? undefined : dayPace(data, today, x.categoryId, Math.min(x.amount, x.myShare ?? x.amount));
+  return { before, after, verdict, reason, card, due, monthly, until, pace: pace && pace.over > 0 ? pace : undefined };
 }
