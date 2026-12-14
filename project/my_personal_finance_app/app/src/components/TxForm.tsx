@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isTouch } from '../viewport';
 import { cardSettings, installmentPayment, INSTALLMENT_TERMS, periodOf, shiftPeriod, todayISO } from '../domain/calc';
 import { dayLabel, money, periodLabel, uid } from '../domain/format';
@@ -19,7 +19,7 @@ import { Rich, t } from '../i18n';
 import { AmountDisplay, Keypad } from './Keypad';
 import { budgetImpact, budgetRoom } from '../domain/coach';
 import { dayPace } from '../domain/canbuy';
-import { modulesOf, showInstallments } from '../domain/modules';
+import { modulesOf, pickableAccounts, showCards, showInstallments } from '../domain/modules';
 
 const T = L.txForm;
 const formTour: TourStep[] = [
@@ -138,6 +138,9 @@ export function TxForm({
     tx && tx.merchant !== data.categories.find((c) => c.id === tx.categoryId)?.name ? tx.merchant : (fill?.merchant ?? ''),
   );
   const [date, setDate] = useState(tx?.date ?? today);
+  // Tắt Thẻ: khoản chi / thu mới không chọn thẻ tín dụng. Khoản cũ đang ở thẻ, hoàn tiền về thẻ, trả thẻ vẫn giữ.
+  const cardsOn = showCards(data);
+  const spendable = (a: { id: string; kind: string }) => cardsOn || a.kind !== 'credit';
   const [accountId, setAccountId] = useState(
     tx?.accountId ??
       initialInstallment ??
@@ -148,7 +151,8 @@ export function TxForm({
         : initialKind === 'income'
           ? // Tiền thu vào ví / tài khoản, không vào thẻ tín dụng.
             (data.accounts.find((a) => a.id === lastAccount() && a.kind !== 'credit') ?? data.accounts.find((a) => a.kind !== 'credit'))
-          : data.accounts.find((a) => a.id === lastAccount()))?.id ??
+          : data.accounts.find((a) => a.id === lastAccount() && spendable(a)))?.id ??
+      data.accounts.find(spendable)?.id ??
       data.accounts[0]?.id ??
       '',
   );
@@ -162,6 +166,13 @@ export function TxForm({
   const initSplit = tx ? inferSplit(tx, data.settings) : undefined;
   // Cá nhân hoá: tắt Chia tiền / Trả góp thì ẩn ở khoản mới; khoản cũ đang có chia / góp vẫn hiện đủ để sửa.
   const splitUi = modulesOf(data).split || !!(tx && splitsOf(tx).length) || fillSplit;
+  const loanOn = modulesOf(data).split;
+  // Đổi loại (vd. từ Hoàn sang Chi) khi đang chọn thẻ mà Thẻ đang tắt → chuyển về ví / tài khoản đầu tiên.
+  const accNow = data.accounts.find((a) => a.id === accountId);
+  const badCard = !!accNow && !spendable(accNow) && !refund && !transfer && accountId !== tx?.accountId;
+  useEffect(() => {
+    if (badCard) setAccountId(data.accounts.find(spendable)?.id ?? accountId);
+  }, [badCard]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mode, setModeState] = useState<string>(initSplit?.mode ?? (fillSplit ? CUSTOM : 'me'));
   const [modeTouched, setModeTouched] = useState(fillSplit);
   // Mặc định: nhóm người của lần chia gần nhất.
@@ -328,8 +339,11 @@ export function TxForm({
       ? t(Q.savedLeft, { cat: cats.find((c) => c.id === categoryId)?.name ?? '', amount: money(effect.catLeft) })
       : t(Q.saved, { amount: money(amount) });
 
+  // Bấm Lưu nhanh 2 lần (hoặc Enter + bấm) trước khi bảng đóng → chỉ ghi một lần.
+  const savedOnce = useRef(false);
   function save() {
-    if (!valid) return;
+    if (!valid || savedOnce.current) return;
+    savedOnce.current = true;
     if (transfer) {
       const next: Transaction = {
         id: tx?.id ?? uid(),
@@ -543,14 +557,14 @@ export function TxForm({
             <button type="button" className="chip" aria-pressed={transfer} onClick={() => (switchKind('transfer'), setOtherOpen(false))}>
               {T.kindTransfer}
             </button>
-            {onLoan && (
+            {onLoan && loanOn && (
               <button type="button" className="chip" onClick={onLoan}>
                 {Q.loan}
               </button>
             )}
           </div>
         )}
-        {transfer && !tx && onLoan && !quick && (
+        {transfer && !tx && onLoan && loanOn && !quick && (
           <button type="button" className="link" onClick={onLoan}>
             {L.loan.fromTransfer}
           </button>
@@ -600,7 +614,7 @@ export function TxForm({
                 onChange={(e) => (e.target.value === '__new' ? setAdding('account') : setAccountId(e.target.value))}
                 aria-label={T.accountAria}
               >
-                {data.accounts.map((a) => (
+                {pickableAccounts(data, refund ? 'refund' : transfer ? 'transfer' : income ? 'income' : 'expense', tx?.accountId).map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
                   </option>
@@ -700,7 +714,7 @@ export function TxForm({
           <button type="button" className="more-row" onClick={() => setMore(true)}>
             <span>
               <b>{Q.more}</b>
-              <small>{moreSummary || Q.moreSub}</small>
+              <small>{moreSummary || [splitUi && Q.moreSub.split, canInst && Q.moreSub.inst, Q.moreSub.note, Q.moreSub.repeat].filter(Boolean).join(' · ')}</small>
             </span>
             <Icon name="right" size={18} />
           </button>

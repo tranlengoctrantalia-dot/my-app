@@ -34,10 +34,39 @@ const menuGroups: { title: string; ids: Section[] }[] = [
   { title: L.settings.groups.data, ids: ['account', 'data', 'ai', 'help'] },
 ];
 
-export function Settings({ initial, theme, onShared }: { initial?: Section; theme: [ThemeMode, (m: ThemeMode) => void]; onShared?: () => void }) {
+/** Tên từng mục — hiện ở thanh trên cùng (một nút quay lại duy nhất). */
+export function sectionTitle(id: Section): string {
+  const m = L.settings.menu;
+  const map: Record<Section, string> = {
+    account: m.account,
+    help: m.help,
+    look: m.look,
+    remind: L.remind.menu,
+    lock: L.lock.menu,
+    money: m.money,
+    sources: m.sources,
+    recurring: L.recurring.menuTitle,
+    categories: m.categories,
+    split: m.split,
+    ai: m.ai,
+    data: m.data,
+  };
+  return map[id];
+}
+
+export function Settings({
+  section,
+  setSection,
+  theme,
+  onShared,
+}: {
+  section?: Section;
+  setSection: (s?: Section) => void;
+  theme: [ThemeMode, (m: ThemeMode) => void];
+  onShared?: () => void;
+}) {
   const { data } = useStore();
   const { session } = useDriveSync();
-  const [section, setSection] = useState<Section | null>(initial ?? null);
   const s = data.settings;
 
   const menu: { id: Section; icon: IconName; title: string; sub: string }[] = [
@@ -81,13 +110,8 @@ export function Settings({ initial, theme, onShared }: { initial?: Section; them
   ];
 
   if (section) {
-    const item = menu.find((m) => m.id === section)!;
     return (
       <div className="stack">
-        <button className="section-back" onClick={() => setSection(null)}>
-          <Icon name="left" size={20} />
-          {item.title}
-        </button>
         {section === 'account' && <AccountSection />}
         {section === 'help' && <Guide />}
         {section === 'look' && <Personalize theme={theme} />}

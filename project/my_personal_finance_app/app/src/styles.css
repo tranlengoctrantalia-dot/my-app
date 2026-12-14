@@ -5388,3 +5388,32 @@ body:has(.pick-bar) .bot {
 .module-row b {
   font-weight: 600;
 }
+/* Người mới: 2 bước thiết lập (Đợt 3d.1) */
+.setup {
+  display: grid;
+  gap: 4px;
+}
+.setup__title {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.setup__step {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.setup__step[aria-pressed='true'] {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.setup__step[aria-pressed='true'] svg:first-child {
+  color: var(--pos);
+}

@@ -43,25 +43,84 @@ export function resetTours() {
   window.dispatchEvent(new Event('vg-tour-reset'));
 }
 
+/*
+ * Hàng đợi: mỗi lúc chỉ một hướng dẫn / spotlight hiện. Cái tới sau chờ cái đang hiện đóng (hoặc rời màn) rồi mới hiện.
+ */
+let owner: string | null = null;
+const waiting = new Set<() => void>();
+function claim(id: string) {
+  if (owner && owner !== id) return false;
+  owner = id;
+  return true;
+}
+function release(id: string) {
+  if (owner !== id) return;
+  owner = null;
+  // Báo lần lượt: cái nào giành được trước thì hiện, các cái khác chờ tiếp.
+  [...waiting].forEach((f) => f());
+}
+/** Phần cần chỉ đang thật sự hiện: không nằm trong mục gập đang đóng, không bị ẩn (khoanh vào chỗ trống / phần khác). */
+export function isShown(el: Element | null) {
+  if (!el || !el.getClientRects().length) return false;
+  const fold = el.closest('details:not([open])');
+  if (fold && !el.closest('summary')) return false;
+  return true;
+}
+
+const findShown = (sel: string) => [...document.querySelectorAll(sel)].find(isShown) ?? null;
+
+/**
+ * Đưa phần cần chỉ vào giữa màn hình. Nằm trong khung cuộn riêng (bảng nhập) thì cuộn khung đó;
+ * nằm trên trang chính thì cuộn cửa sổ trực tiếp (scrollIntoView không cuộn trang chính → khoanh dưới thanh menu).
+ */
+function scrollToCenter(el: Element) {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
+  }
+  const r = el.getBoundingClientRect();
+  if (r.top >= 80 && r.bottom <= window.innerHeight - 100) return;
+  window.scrollTo({ top: window.scrollY + r.top - window.innerHeight / 2 + r.height / 2, behavior: 'smooth' });
+}
+/** Cho test: trạng thái hàng đợi. */
+export const tourQueue = { owner: () => owner, claim, release };
+
 export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]; delay?: number }) {
   const [active, setActive] = useState(false);
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
-  const visible = steps.filter((s) => document.querySelector(s.target));
+  const visible = steps.filter((s) => !!findShown(s.target));
   const step = visible[i];
 
-  // Đợi màn hình / bảng nhập hiện xong rồi mới bắt đầu.
+  // Đợi màn hình / bảng nhập hiện xong rồi mới bắt đầu; đang có spotlight khác thì xếp hàng.
   useEffect(() => {
     if (tourSeen(id)) return;
-    const t = setTimeout(() => setActive(true), delay);
-    return () => clearTimeout(t);
+    let ready = false;
+    const tryStart = () => {
+      if (!ready || tourSeen(id) || !claim(id)) return;
+      waiting.delete(tryStart);
+      setActive(true);
+    };
+    waiting.add(tryStart);
+    const t = setTimeout(() => {
+      ready = true;
+      tryStart();
+    }, delay);
+    return () => {
+      clearTimeout(t);
+      waiting.delete(tryStart);
+      release(id);
+    };
   }, [id, delay]);
 
   useLayoutEffect(() => {
     if (!active || !step) return;
-    const el = document.querySelector(step.target);
+    const el = findShown(step.target);
     if (!el) return;
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    scrollToCenter(el);
     // Đo lại liên tục trong lúc cuộn mượt / bảng nhập trượt lên (khoảng 1 giây) và mỗi khi cuộn sau đó:
     // đo một lần dễ khoanh nhầm phần đứng ở vị trí đó trước khi cuộn xong (vd. bảng màu thay vì ô Ngày trả).
     const measure = () => setRect(el.getBoundingClientRect());
@@ -81,11 +140,17 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
     };
   }, [active, step]);
 
+  // Không thấy phần cần chỉ (vd. tính năng đang tắt) → nhường lượt cho spotlight khác.
+  const empty = active && !visible.length;
+  useEffect(() => {
+    if (empty) release(id);
+  }, [empty, id]);
   if (!active || !step || !rect) return null;
 
   const finish = () => {
     markSeen(id);
     setActive(false);
+    release(id);
   };
   const last = i === visible.length - 1;
   const vw = window.innerWidth;
@@ -108,9 +173,14 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
         <div className="tour__actions">
           {visible.length > 1 && (
             <>
-              <button type="button" className="link" onClick={finish}>
-                {L.tour.skip}
-              </button>
+              {/* Bước cuối chỉ còn nút Xong. */}
+              {!last ? (
+                <button type="button" className="link" onClick={finish}>
+                  {L.tour.skip}
+                </button>
+              ) : (
+                <span />
+              )}
               <span className="tour__count">
                 {i + 1}/{visible.length}
               </span>

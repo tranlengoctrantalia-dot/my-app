@@ -201,7 +201,7 @@ export function CategoryForm({
               {T.fixedDueDay}
               <Info>{T.fixedDueDayInfo}</Info>
             </span>
-            <NumberInput min={0} max={31} value={dueDay} onChange={setDueDay} />
+            <NumberInput min={0} max={31} value={dueDay} onChange={setDueDay} emptyZero placeholder={T.fixedDueDayUnset} />
           </label>
         )}
         {kind === 'fixed' && <NewTip id="fixedDueDay" target="[data-fixed-due]" />}

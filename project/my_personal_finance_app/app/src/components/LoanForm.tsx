@@ -1,5 +1,5 @@
 /** Ghi khoản cho vay / đi vay: không tính là chi hay thu, chỉ cộng trừ vào số dư ví và theo dõi ai nợ ai. */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { isTouch } from '../viewport';
 import { todayISO } from '../domain/calc';
 import { uid } from '../domain/format';
@@ -35,13 +35,16 @@ export function LoanForm({ tx, initialKind = 'lend', onClose }: { tx?: Transacti
     setWho(id);
   }
 
+  const saved = useRef(false);
   return (
     <Sheet title={tx ? (kind === 'lend' ? T.editLend : T.editBorrow) : kind === 'lend' ? T.lend : T.borrow} info={T.hint} onClose={onClose}>
       <form
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!valid) return;
+          // Bấm Lưu nhanh 2 lần trước khi bảng đóng → chỉ ghi một lần.
+          if (!valid || saved.current) return;
+          saved.current = true;
           const next: Transaction = {
             id: tx?.id ?? uid(),
             date,

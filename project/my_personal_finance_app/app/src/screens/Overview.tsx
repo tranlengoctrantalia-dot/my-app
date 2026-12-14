@@ -14,6 +14,7 @@ import { personName } from '../domain/split';
 import type { Account, PeriodKey, Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
 import { WalletSheet } from '../components/Wallets';
+import { setupSteps } from '../domain/modules';
 import { Info, Sheet } from '../components/ui';
 import { PayPlanSheet, flowName, forecastName } from '../components/PayPlan';
 import { cashflow } from '../domain/cashflow';
@@ -158,11 +159,27 @@ export function Overview({
   const budgetRows = (pinned.length ? pinned : [...flex].sort((a, b) => b.limit - a.limit)).slice(0, 4);
   const recent = [...txInPeriod(data, period)].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
 
+  const setup = setupSteps(data);
   const heroFc = sp.amount <= 0 ? forecast(data, todayISO(), atLeastNext(todayISO())) : undefined;
 
   return (
     <div className="stack home today">
       <DriveBanner onOpen={() => go('settings')} />
+      {setup.show && (
+        <section className="setup card" data-setup>
+          <h2 className="setup__title">{L.home.setup.title}</h2>
+          <button className="setup__step" aria-pressed={setup.balance} onClick={() => setWallet(true)}>
+            <Icon name={setup.balance ? 'check' : 'wallet'} size={20} />
+            <span>{L.home.setup.balance}</span>
+            <Icon name="right" size={18} />
+          </button>
+          <button className="setup__step" aria-pressed={setup.budget} onClick={() => go('budget')}>
+            <Icon name={setup.budget ? 'check' : 'target'} size={20} />
+            <span>{L.home.setup.budget}</span>
+            <Icon name="right" size={18} />
+          </button>
+        </section>
+      )}
       {data.transactions.length < 5 && (
         <button className="tip" onClick={onHelp}>
           <Icon name="help" size={22} />

@@ -16,6 +16,7 @@ import { cashflow, type Shortage } from './cashflow';
 import { atLeastNext, forecast, type ForecastMonth, type ShortPoint } from './forecast';
 import { budgetRoom } from './coach';
 import { cardReserve, creditAvailable } from './reserve';
+import { showCards } from './modules';
 import type { Account, AppData, ISODate, PeriodKey, Transaction } from './types';
 
 export interface BuyInput {
@@ -108,8 +109,8 @@ export function dayPace(data: AppData, today: ISODate, categoryId: string, mine:
 
 const BUY_ID = '__buy';
 
-/** Nguồn trả được cho "Mua được không": người không dùng thẻ thì không có lựa chọn thẻ. */
-export const buyAccounts = (data: AppData): Account[] => data.accounts;
+/** Nguồn trả được cho "Mua được không": người không dùng thẻ / tắt Thẻ thì không có lựa chọn thẻ. */
+export const buyAccounts = (data: AppData): Account[] => (showCards(data) ? data.accounts : data.accounts.filter((a) => a.kind !== 'credit'));
 export const canInstall = (data: AppData, accountId: string) => data.accounts.find((a) => a.id === accountId)?.kind === 'credit';
 
 /** Dữ liệu sau khi thêm khoản mua (không lưu). */

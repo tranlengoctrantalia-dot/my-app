@@ -14,11 +14,11 @@ import { Me } from './screens/Me';
 import { LoanForm } from './components/LoanForm';
 import { dailyDue, runReminders, saveBackgroundState } from './remind';
 import { toggleHidden, useHidden } from './privacy';
-import { Settings, type Section } from './screens/Settings';
+import { Settings, sectionTitle, type Section } from './screens/Settings';
 import { Icon, type IconName } from './components/icons';
 import { RippleAvatar } from './components/Avatar';
 import { useTheme } from './theme';
-import { lastTab, modulesOf } from './domain/modules';
+import { cardScreenReachable, lastTab, modulesOf } from './domain/modules';
 import { Welcome } from './screens/Welcome';
 import { Tour, type TourStep } from './components/Tour';
 import { captureJoinLink, sharedEnabled } from './shared/config';
@@ -59,11 +59,15 @@ const titles: Record<Tab, string> = {
 };
 
 // Hướng dẫn 3 bước (Đợt 3d): số to · Ghi nhanh · Mua được không. Phần còn lại nằm trong Hướng dẫn sử dụng.
-const homeTour: TourStep[] = [
-  { target: '.today-hero', ...L.tour.three.hero },
-  { target: '[data-tour="quick"]', ...L.tour.three.quick },
-  { target: '[data-tour="canbuy"]', ...L.tour.three.canbuy },
-];
+// Theo tính năng đang bật: lời giải thích không nhắc tới thẻ / chia tiền khi đã tắt.
+const homeTour = (cards: boolean, split: boolean): TourStep[] => {
+  const s = L.tour.three;
+  return [
+    { target: '.today-hero', ...(cards ? s.hero : s.heroNoCard) },
+    { target: '[data-tour="quick"]', ...(split ? s.quick : s.quickNoSplit) },
+    { target: '[data-tour="canbuy"]', ...(cards ? s.canbuy : s.canbuyNoCard) },
+  ];
+};
 
 export function App() {
   const { data } = useStore();
@@ -135,11 +139,14 @@ function Main() {
   };
   const [importing, setImporting] = useState(false);
   const [settingsSection, setSettingsSection] = useState<Section>();
+  // Mục Cài đặt mở thẳng từ chỗ khác (vd. Tôi › Cá nhân hoá): quay lại về chỗ đó; mở từ menu Cài đặt: quay lại menu.
+  const [settingsEntry, setSettingsEntry] = useState<Section>();
   // Màn phụ mở từ trang Tôi thì nút quay lại về Tôi; còn lại về Hôm nay.
   const [backTo, setBackTo] = useState<Tab>('home');
   const [chat, setChat] = useState(false);
   const openSettings = (section?: Section, from: Tab = 'home') => {
     setSettingsSection(section);
+    setSettingsEntry(section);
     setBackTo(from);
     setTab('settings');
   };
@@ -160,8 +167,10 @@ function Main() {
   }, []);
   const edit = (t: Transaction) => (isLoan(t) ? setLoan(t) : setForm(t));
   const last = lastTab(data);
-  const hasCard = last === 'card';
-  const isSub = (tab === 'split' && last !== 'split') || (tab === 'report' && last !== 'report') || tab === 'settings' || tab === 'shared' || tab === 'report' || tab === 'goals' || tab === 'calendar' || tab === 'me';
+  // Tắt Thẻ chỉ ẩn ô Thẻ ở thanh dưới: cảnh báo sao kê / quá hạn / dư nợ vẫn mở được màn Thẻ (thành màn phụ có nút quay lại)
+  // để xử lý nghĩa vụ cũ — không bao giờ điều hướng tới màn trống.
+  const hasCard = cardScreenReachable(data);
+  const isSub = (tab === 'card' && last !== 'card') || (tab === 'split' && last !== 'split') || (tab === 'report' && last !== 'report') || tab === 'settings' || tab === 'shared' || tab === 'report' || tab === 'goals' || tab === 'calendar' || tab === 'me';
 
   const navItem = (t: (typeof tabs)[number]) => (
     <button key={t.id} data-tour={t.id} className="nav__item" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
@@ -190,9 +199,14 @@ function Main() {
         <SaveBanner />
         <header className="topbar">
           {isSub ? (
-            <button className="back" onClick={() => setTab(tab === 'me' ? 'home' : backTo)}>
+            <button
+              className="back"
+              onClick={() =>
+                tab === 'settings' && settingsSection && settingsSection !== settingsEntry ? setSettingsSection(undefined) : setTab(tab === 'me' ? 'home' : backTo)
+              }
+            >
               <Icon name="left" size={22} />
-              {titles[tab]}
+              {tab === 'settings' && settingsSection ? sectionTitle(settingsSection) : titles[tab]}
             </button>
           ) : (
             <div className="topbar__title">
@@ -260,10 +274,10 @@ function Main() {
           </Suspense>
         )}
         {tab === 'settings' && (
-          <Settings key={settingsSection ?? 'menu'} initial={settingsSection} theme={theme} onShared={sharedEnabled ? () => setTab('shared') : undefined} />
+          <Settings section={settingsSection} setSection={setSettingsSection} theme={theme} onShared={sharedEnabled ? () => setTab('shared') : undefined} />
         )}
       </main>
-      {tab === 'home' && tourRun > 0 && !form && <Tour key={tourRun} id="home3" steps={homeTour} />}
+      {tab === 'home' && tourRun > 0 && !form && <Tour key={tourRun} id="home3" steps={homeTour(last === 'card', modulesOf(data).split)} />}
       {chat && <ChatSheet onClose={() => setChat(false)} />}
       {form && (
         <TxForm

@@ -178,7 +178,8 @@ export const L = {
   quick: {
     other: 'Khác',
     more: 'Thêm chi tiết',
-    moreSub: 'Chia tiền · Trả góp · Ghi chú · Lặp lại',
+    /** Gợi ý dưới "Thêm chi tiết": chỉ kể phần đang bật (Chia tiền / Trả góp tắt thì không nhắc). */
+    moreSub: { split: 'Chia tiền', inst: 'Trả góp', note: 'Ghi chú', repeat: 'Lặp lại' },
     allCats: 'Thêm',
     fewerCats: 'Thu gọn',
     saveLeft: 'Lưu · {cat} còn {amount}',
@@ -392,7 +393,10 @@ export const L = {
     three: {
       hero: { title: 'Có thể chi hôm nay', text: 'Số tiền tiêu được hôm nay sau khi đã chừa thẻ đến hạn, chi cố định và để dành. Chạm vào để xem cách tính.' },
       quick: { title: 'Ghi nhanh', text: 'Gõ số tiền, chọn danh mục là xong. Chia tiền, trả góp, ghi chú nằm trong Thêm chi tiết.' },
-      canbuy: { title: 'Mua được không?', text: 'Nhập món định mua, app thử trước xem có làm thiếu tiền ngày nào không. Không lưu gì.' },
+      canbuy: { title: 'Mua được không?', text: 'Nhập món định mua, app thử trước xem có làm thiếu tiền ngày nào hoặc vượt hạn mức thẻ không. Không lưu gì.' },
+      heroNoCard: { title: 'Có thể chi hôm nay', text: 'Số tiền tiêu được hôm nay sau khi đã chừa chi cố định và để dành. Chạm vào để xem cách tính.' },
+      quickNoSplit: { title: 'Ghi nhanh', text: 'Gõ số tiền, chọn danh mục là xong. Ghi chú, lặp lại nằm trong Thêm chi tiết.' },
+      canbuyNoCard: { title: 'Mua được không?', text: 'Nhập món định mua, app thử trước xem có làm thiếu tiền ngày nào không. Không lưu gì.' },
     },
     home: {
       add: { title: 'Ghi khoản chi / thu', text: 'Mỗi lần tiêu tiền hay nhận lương thì bấm nút này. Trong đó có nút AI quét để đọc email ngân hàng, ảnh chụp, sao kê giúp bạn.' },
@@ -429,6 +433,7 @@ export const L = {
     recapSub: 'Tháng trước tiêu vào đâu',
     // Dòng gợi ý cho người mới (in đậm phần giữa ** **)
     newTip: '**Mới dùng?** Xem hướng dẫn 1 phút',
+    setup: { title: 'Bắt đầu trong 2 bước', balance: 'Nhập số dư ví / tài khoản đang có', budget: 'Đặt ngân sách tháng này' },
     // Ô lớn trên cùng — khi đã đặt ngân sách
     heroLeft: 'Còn tiêu được',
     heroOver: 'Tiêu lố',
@@ -1374,8 +1379,9 @@ export const L = {
     spendCapInfo: 'Mức bạn tự giới hạn để không quẹt quá tay mỗi kỳ sao kê. Không phải hạn mức ngân hàng cấp. Để trống = không đặt.',
     creditLimit: 'Hạn mức tín dụng (ngân hàng cấp)',
     creditLimitInfo: 'Tổng dư nợ tối đa ngân hàng cho phép trên thẻ. Chỉ để biết còn quẹt được bao nhiêu, không phải mức nên chi. Để trống = không theo dõi.',
+    fixedDueDayUnset: 'Chưa đặt ngày',
     fixedDueDay: 'Ngày trả hằng tháng',
-    fixedDueDayInfo: 'Ngày khoản này ra khỏi tài khoản mỗi tháng. Để 0 = chưa rõ: dự báo giả định phải chừa ngay hôm nay (tháng sau: ngày 1) và ghi rõ là giả định.',
+    fixedDueDayInfo: 'Ngày khoản này ra khỏi tài khoản mỗi tháng. Để trống = chưa rõ: dự báo giả định phải chừa ngay hôm nay (tháng sau: ngày 1) và ghi rõ là giả định.',
     cardCutoff: 'Ngày chốt sao kê',
     cardDue: 'Ngày hạn trả',
     accountKindAria: 'Loại',

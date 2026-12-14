@@ -4,8 +4,8 @@
  */
 import { useState, type ReactNode } from 'react';
 import { INSTALLMENT_TERMS, monthOf, salaryState, todayISO } from '../domain/calc';
-import { canBuy, canInstall } from '../domain/canbuy';
-import { showCards, showInstallments } from '../domain/modules';
+import { buyAccounts, canBuy, canInstall } from '../domain/canbuy';
+import { modulesOf, showInstallments } from '../domain/modules';
 import { dm, money, moneyShort } from '../domain/format';
 import { useLookups, useStore } from '../store';
 import { forecastName } from './PayPlan';
@@ -44,14 +44,16 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
   });
   const [categoryId, setCategoryId] = useState(cats[0]?.id ?? '');
   // Tắt Thẻ: chỉ trả bằng ví / tài khoản. Tắt Trả góp: thẻ chỉ quẹt một lần.
-  const accounts = showCards(data) ? data.accounts : data.accounts.filter((a) => a.kind !== 'credit');
+  const accounts = buyAccounts(data);
   const instOk = showInstallments(data);
   const [accountId, setAccountId] = useState((accounts.find((a) => a.kind !== 'credit') ?? accounts[0])?.id ?? '');
   const [mineMode, setMineMode] = useState<'all' | 'half' | 'custom'>('all');
   const [mineCustom, setMineCustom] = useState(0);
   const [months, setMonths] = useState(0);
   const card = canInstall(data, accountId);
-  const myShare = mineMode === 'all' ? amount : mineMode === 'half' ? Math.round(amount / 2) : Math.min(amount, mineCustom);
+  // Tắt Chia tiền: không có "Phần mình chịu", mình trả hết.
+  const splitOn = modulesOf(data).split;
+  const myShare = !splitOn || mineMode === 'all' ? amount : mineMode === 'half' ? Math.round(amount / 2) : Math.min(amount, mineCustom);
   const input = {
     amount,
     categoryId,
@@ -304,6 +306,7 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
           </div>
         )}
 
+        {splitOn && (
         <div className="buy__group">
           <span className="buy__label">{B.mine}</span>
           <div className="chips">
@@ -319,6 +322,7 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
           </div>
           {mineMode === 'custom' && <MoneyInput value={mineCustom} onChange={setMineCustom} placeholder="0" aria-label={B.mine} />}
         </div>
+        )}
 
         {!r ? (
           <p className="muted buy__empty">{B.enter}</p>

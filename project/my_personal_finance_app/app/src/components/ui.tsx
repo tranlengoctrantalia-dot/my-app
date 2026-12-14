@@ -185,14 +185,16 @@ export function NumberInput({
   onChange,
   min = 0,
   max = 999,
+  emptyZero,
   ...rest
-}: { value: number; onChange: (n: number) => void; min?: number; max?: number } & Omit<
+}: { value: number; onChange: (n: number) => void; min?: number; max?: number; /** 0 = chưa đặt: ô trống, hiện placeholder. */ emptyZero?: boolean } & Omit<
   React.InputHTMLAttributes<HTMLInputElement>,
   'value' | 'onChange' | 'min' | 'max' | 'type'
 >) {
-  const [text, setText] = useState(String(value));
+  const show = (n: number) => (emptyZero && !n ? '' : String(n));
+  const [text, setText] = useState(show(value));
   useEffect(() => {
-    if (Number(text) !== value) setText(String(value));
+    if (Number(text) !== value) setText(show(value));
   }, [value]);
   return (
     <input
@@ -207,9 +209,10 @@ export function NumberInput({
         setText(t);
         const n = Number(t);
         if (t && n >= min && n <= max) onChange(n);
+        else if (!t && emptyZero) onChange(0);
       }}
       onFocus={(e) => e.target.select()}
-      onBlur={() => setText(String(value))}
+      onBlur={() => setText(show(value))}
     />
   );
 }
