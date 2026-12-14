@@ -97,7 +97,7 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
         <div className="tour__actions">
           {visible.length > 1 && (
             <>
-              <button className="link" onClick={finish}>
+              <button type="button" className="link" onClick={finish}>
                 {L.tour.skip}
               </button>
               <span className="tour__count">
@@ -105,7 +105,7 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
               </span>
             </>
           )}
-          <button className="btn btn--primary" onClick={() => (last ? finish() : setI(i + 1))}>
+          <button type="button" className="btn btn--primary" onClick={() => (last ? finish() : setI(i + 1))}>
             {visible.length === 1 ? L.news.gotIt : last ? L.tour.done : L.tour.next}
           </button>
         </div>

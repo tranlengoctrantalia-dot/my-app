@@ -27,6 +27,8 @@ export function flowName(f: Flow, people: Parameters<typeof personName>[0]) {
 export function forecastName(f: ForecastFlow, people: Parameters<typeof personName>[0]) {
   if (f.kind === 'flex') return L.buy.causeFlex;
   if (f.kind === 'installment') return t(L.buy.causeInst, { card: f.label });
+  if (f.kind === 'refund') return L.fc.causeRefund;
+  if (f.kind === 'owed') return L.fc.causeOwed;
   return flowName(f as Flow, people);
 }
 

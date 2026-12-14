@@ -36,6 +36,8 @@ export interface Account {
   paidOutside?: Record<PeriodKey, number>;
   /** Thẻ: trần quẹt tự đặt cho mỗi kỳ (không phải hạn mức ngân hàng). */
   spendCap?: number;
+  /** Thẻ: hạn mức tín dụng ngân hàng cấp (khác hạn mức chi tự đặt `spendCap`). */
+  creditLimit?: number;
   /** Thẻ tín dụng: ngày chốt sao kê / ngày hạn trả riêng của thẻ này (bỏ trống = dùng ngày chung trong Cài đặt). */
   cutoffDay?: number;
   dueDay?: number;
@@ -56,6 +58,8 @@ export interface Category {
   /** Tên icon Material Symbols và màu do người dùng chọn (danh mục tự tạo). */
   iconName?: string;
   color?: string;
+  /** Khoản cố định: ngày trả hằng tháng (1–31). Bỏ trống = chưa rõ, dự báo ghi rõ là giả định. */
+  dueDay?: number;
 }
 
 /** Ai chịu phần còn lại của giao dịch ngoài phần của mình. */

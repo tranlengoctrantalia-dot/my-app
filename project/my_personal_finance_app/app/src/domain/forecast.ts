@@ -11,13 +11,14 @@
  * Thiếu tiền BẮT BUỘC chỉ xét thẻ, trả góp, cố định (không tính để dành, ăn tiêu): ngày thiếu đầu tiên và
  * ngày thiếu lớn nhất tách riêng.
  */
-import { cardSettings, installmentAmount, monthOf, monthRange, periodInfo, periodOf, shiftPeriod, sum } from './calc';
-import { cashflow, type Flow } from './cashflow';
+import { cardSettings, installmentAmount, monthOf, monthRange, periodInfo, periodOf, salaryState, shiftPeriod, sum } from './calc';
+import { owedIncoming } from './advice';
+import { cashflow, fixedDueDay, type Flow } from './cashflow';
 import { isSaveCategory } from './reserve';
 import { budgetOf } from './coach';
-import type { AppData, ISODate, PeriodKey } from './types';
+import type { AppData, Installment, ISODate, PeriodKey } from './types';
 
-export type ForecastKind = Flow['kind'] | 'flex' | 'installment';
+export type ForecastKind = Flow['kind'] | 'flex' | 'installment' | 'refund' | 'owed';
 
 export interface ForecastFlow extends Omit<Flow, 'kind'> {
   kind: ForecastKind;
@@ -78,17 +79,22 @@ function incomeOf(data: AppData, month: PeriodKey) {
   return sum((data.recurring ?? []).filter((r) => r.kind === 'income').map((r) => r.amount));
 }
 
-export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: { withPromised?: boolean } = {}): Forecast {
+export interface ForecastOptions {
+  /** Kịch bản: người đã hẹn trả lại tiền trả đúng hẹn. */
+  withPromised?: boolean;
+  /** Mô phỏng cân đối: các khoản tiền vào / ra giả định thêm (không ghi giao dịch). */
+  extra?: ForecastFlow[];
+  /** Mô phỏng cân đối: bỏ các khoản này khỏi dự báo (vd. tạm dời để dành tháng này). */
+  drop?: (f: ForecastFlow) => boolean;
+}
+
+export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: ForecastOptions = {}): Forecast {
   const sp = cashflow(data, today);
   const month = monthOf(today);
   const cat = new Map(data.categories.map((c) => [c.id, c]));
   const flows: ForecastFlow[] = sp.flows.map((f) => ({ ...f, month: monthOf(f.date), expected: f.kind === 'salary' || f.kind === 'fixed' || f.kind === 'saving' }));
   if (opt.withPromised) flows.push(...sp.promised.map((f) => ({ ...f, month: monthOf(f.date), expected: true })));
   if (sp.flexLeft > 0) flows.push({ date: sp.monthEnd, kind: 'flex', label: '', amount: sp.flexLeft, out: true, month, expected: true });
-
-  // Ngày trả cố định: theo khoản định kỳ cùng danh mục.
-  const dueDay = new Map<string, number>();
-  for (const x of data.recurring ?? []) if (x.kind !== 'income' && !dueDay.has(x.categoryId)) dueDay.set(x.categoryId, x.day);
 
   const horizonEnd = monthRange(until < month ? month : until).end;
   for (let m = shiftPeriod(month, 1); m <= until; m = shiftPeriod(m, 1)) {
@@ -100,8 +106,10 @@ export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: {
       if (!c || row.limit <= 0) continue;
       if (c.kind === 'fixed') {
         const save = isSaveCategory(c);
+        const day = save ? 1 : fixedDueDay(data, c.id);
         flows.push({
-          date: save ? `${m}-01` : dayIn(m, dueDay.get(c.id) ?? 1),
+          date: dayIn(m, day ?? 1),
+          assumed: !day || undefined,
           kind: save ? 'saving' : 'fixed',
           label: c.name,
           amount: row.limit,
@@ -129,7 +137,8 @@ export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: {
     }
   }
 
-  const inRange = flows.filter((f) => f.date <= horizonEnd).sort(byDate);
+  if (opt.extra) flows.push(...opt.extra);
+  const inRange = flows.filter((f) => f.date <= horizonEnd && !opt.drop?.(f)).sort(byDate);
   const start = sp.cash - sp.setAway;
 
   // Số dư từng tháng (mọi khoản).
@@ -172,3 +181,84 @@ export const atLeastNext = (today: ISODate, last?: ISODate): PeriodKey => {
   const m = last ? monthOf(last) : next;
   return m > next ? m : next;
 };
+
+/** Thiếu tiền ngay hôm nay (ưu tiên trên trang chủ); thiếu ở ngày sau thì không tính là "hôm nay". */
+export const shortToday = (fc: Forecast): ShortPoint | undefined => (fc.firstShort?.date === fc.today ? fc.firstShort : undefined);
+
+/** Khoản cố định trong dự báo chưa có ngày trả (ngày đang dùng là giả định). */
+export const assumedFixed = (fc: Forecast) => {
+  const seen = new Map<string, string>();
+  for (const f of fc.flows) if (f.kind === 'fixed' && f.assumed && f.categoryId) seen.set(f.categoryId, f.label);
+  return [...seen].map(([categoryId, label]) => ({ categoryId, label }));
+};
+
+export type LeverKey = 'salary' | 'owed' | 'refund' | 'saving';
+export interface Lever {
+  key: LeverKey;
+  amount: number;
+  date: ISODate;
+}
+
+/**
+ * Các phương án cân đối có thể mô phỏng (không ghi giao dịch): lương chưa xác nhận về, người khác trả nợ,
+ * hoàn tiền về, tạm dời để dành tháng này. Kết luận chính KHÔNG cộng các khoản này.
+ */
+export function balanceLevers(data: AppData, today: ISODate): Lever[] {
+  const out: Lever[] = [];
+  const sal = salaryState(data, today);
+  if ((sal.status === 'unconfirmed' || sal.status === 'pendingUnknown') && sal.rest > 0) out.push({ key: 'salary', amount: sal.rest, date: sal.date > today ? sal.date : today });
+  const owed = sum(owedIncoming(data, today).map((x) => x.amount));
+  if (owed > 0) out.push({ key: 'owed', amount: owed, date: today });
+  const refund = sum(data.transactions.filter((x) => !x.cancelled && x.refund?.status === 'pending').map((x) => x.refund?.amount ?? 0));
+  if (refund > 0) out.push({ key: 'refund', amount: refund, date: today });
+  const saving = cashflow(data, today).saving;
+  if (saving > 0) out.push({ key: 'saving', amount: saving, date: today });
+  return out;
+}
+
+/** Dự báo khi giả định các phương án đã chọn xảy ra. */
+export function simulate(data: AppData, today: ISODate, until: PeriodKey, levers: Lever[]): Forecast {
+  const month = monthOf(today);
+  const extra: ForecastFlow[] = levers
+    .filter((l) => l.key !== 'saving')
+    .map((l) => ({ date: l.date, kind: l.key === 'salary' ? 'salary' : l.key, label: '', amount: l.amount, out: false, month: monthOf(l.date), expected: true }));
+  const skipSaving = levers.some((l) => l.key === 'saving');
+  return forecast(data, today, until, { extra, drop: skipSaving ? (f) => f.kind === 'saving' && f.month === month : undefined });
+}
+
+export interface InstMonthItem {
+  inst: Installment;
+  amount: number;
+  /** Kỳ thứ mấy / tổng số kỳ (null = chưa rõ số kỳ). */
+  k: number;
+  n: number | null;
+  due: ISODate;
+}
+export interface InstMonth {
+  /** Tháng đến hạn (tiền ra khỏi tài khoản). */
+  month: PeriodKey;
+  total: number;
+  items: InstMonthItem[];
+}
+
+/** Lịch trả góp theo tháng đến hạn: mọi kỳ có hạn từ hôm nay trở đi tới kỳ cuối (khoản chưa rõ số kỳ: 12 kỳ tới). */
+export function installmentSchedule(data: AppData, today: ISODate): InstMonth[] {
+  const map = new Map<PeriodKey, InstMonth>();
+  for (const i of data.installments) {
+    const cs = cardSettings(data, i.accountId);
+    let shown = 0;
+    for (let p = i.firstPeriod, k = 1; i.months == null ? shown < 12 : k <= i.months; p = shiftPeriod(p, 1), k++) {
+      const due = periodInfo(p, cs).due;
+      if (due < today) continue;
+      const amount = installmentAmount(i, p);
+      if (amount <= 0) continue;
+      shown++;
+      const m = monthOf(due);
+      const row = map.get(m) ?? { month: m, total: 0, items: [] };
+      row.items.push({ inst: i, amount, k, n: i.months, due });
+      row.total += amount;
+      map.set(m, row);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
+}

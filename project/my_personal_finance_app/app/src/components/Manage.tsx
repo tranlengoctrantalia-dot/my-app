@@ -28,6 +28,7 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
   const [dueDay, setDueDay] = useState(account?.dueDay ?? data.settings.dueDay);
   // Trần quẹt tự đặt cho từng thẻ (0 = không đặt).
   const [spendCap, setSpendCap] = useState(account?.spendCap ?? 0);
+  const [creditLimit, setCreditLimit] = useState(account?.creditLimit ?? 0);
   const used = account && data.transactions.some((t) => t.accountId === account.id || t.toAccountId === account.id);
   // Nguồn đang có giao dịch: xoá thì chuyển giao dịch sang nguồn khác.
   const others = data.accounts.filter((a) => a.id !== account?.id);
@@ -42,7 +43,10 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
           if (!name.trim()) return;
           const id = account?.id ?? uid();
           // Giữ số dư đã nhập khi đổi tên / loại.
-          const days = kind === 'credit' ? { cutoffDay, dueDay, spendCap: spendCap > 0 ? spendCap : undefined } : { cutoffDay: undefined, dueDay: undefined, spendCap: undefined };
+          const days =
+            kind === 'credit'
+              ? { cutoffDay, dueDay, spendCap: spendCap > 0 ? spendCap : undefined, creditLimit: creditLimit > 0 ? creditLimit : undefined }
+              : { cutoffDay: undefined, dueDay: undefined, spendCap: undefined, creditLimit: undefined };
           dispatch({ type: 'upsertAccount', account: { ...account, id, name: name.trim(), kind, ...days } });
           onSaved?.(id);
           onClose();
@@ -82,6 +86,16 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
             </span>
             <MoneyInput value={spendCap} onChange={setSpendCap} />
             <NewTip id="spendCap" target="[data-spend-cap]" />
+          </label>
+        )}
+        {kind === 'credit' && (
+          <label className="field" data-credit-limit>
+            <span>
+              {T.creditLimit}
+              <Info>{T.creditLimitInfo}</Info>
+            </span>
+            <MoneyInput value={creditLimit} onChange={setCreditLimit} />
+            <NewTip id="creditLimit" target="[data-credit-limit]" />
           </label>
         )}
         <button type="submit" className="btn btn--primary btn--block" disabled={!name.trim()}>
@@ -147,6 +161,7 @@ export function CategoryForm({
   const [kind, setKind] = useState<CategoryKind>(category?.kind ?? defaultKind);
   const [iconName, setIconName] = useState(category ? catIcon(category.id, category) : 'bag');
   const [color, setColor] = useState(category ? catColor(category.id, category) : palette[0]);
+  const [dueDay, setDueDay] = useState(category?.dueDay ?? 0);
   const used = category && data.transactions.some((t) => t.categoryId === category.id);
 
   return (
@@ -157,7 +172,10 @@ export function CategoryForm({
           e.preventDefault();
           if (!name.trim()) return;
           const id = category?.id ?? uid();
-          dispatch({ type: 'upsertCategory', category: { id, name: name.trim(), icon: '', kind, iconName, color } });
+          dispatch({
+            type: 'upsertCategory',
+            category: { ...category, id, name: name.trim(), icon: category?.icon ?? '', kind, iconName, color, dueDay: kind === 'fixed' && dueDay > 0 ? dueDay : undefined },
+          });
           onSaved?.(id);
           onClose();
         }}
@@ -176,6 +194,16 @@ export function CategoryForm({
               </button>
             ))}
           </div>
+        )}
+        {kind === 'fixed' && (
+          <label className="field" data-fixed-due>
+            <span>
+              {T.fixedDueDay}
+              <Info>{T.fixedDueDayInfo}</Info>
+            </span>
+            <NumberInput min={0} max={31} value={dueDay} onChange={setDueDay} />
+            <NewTip id="fixedDueDay" target="[data-fixed-due]" />
+          </label>
         )}
         <div className="swatches" role="radiogroup" aria-label={T.colorAria}>
           {palette.map((c) => (

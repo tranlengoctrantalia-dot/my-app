@@ -5122,3 +5122,230 @@ body:has(.pick-bar) .bot {
     padding-bottom: 2px;
   }
 }
+
+/* ===== TASK-0021 Đợt 3c ===== */
+/* Mua được không: gọn — kết luận + tác động chính, phân tích chi tiết gập */
+.buy-res__added {
+  font-weight: 600;
+}
+.buy-res__key {
+  margin: 2px 0 0;
+  display: grid;
+}
+.buy-res__key div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.buy-res__key dt {
+  color: var(--muted);
+}
+.buy-res__key dd {
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.buy-res__more summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 4px 0;
+}
+.buy-res__more[open] summary {
+  margin-bottom: 4px;
+}
+.buy-res__more > p {
+  margin: 4px 0;
+}
+.buy-res__months h4 {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Dòng tiền các tháng, thử cân đối */
+.fc-short {
+  margin: 0;
+}
+.fc-short dd small {
+  color: var(--muted);
+  font-weight: 400;
+  margin-left: 4px;
+}
+.fc-assumed {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--warn) 60%, transparent);
+  font-size: 13px;
+  display: grid;
+  gap: 8px;
+}
+.fc-assumed p {
+  margin: 0;
+  color: var(--muted);
+}
+.fc-sim__levers {
+  display: grid;
+  gap: 2px;
+}
+.fc-sim__lever {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.fc-sim__lever input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.fc-sim__res {
+  margin-top: 6px;
+}
+.fc-sim__res dd span {
+  font-weight: 400;
+}
+.fc-open {
+  display: block;
+  margin: 14px 0 4px;
+  font-weight: 600;
+}
+.fc-month {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.fc-month--later {
+  border-style: dashed;
+}
+.fc-month h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.fc-month .tag {
+  margin-left: 6px;
+}
+.fc-month__end {
+  font-weight: 700;
+}
+.fc-flow {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+  align-items: baseline;
+}
+.fc-flow__date {
+  color: var(--muted);
+}
+.fc-flow__name .tag {
+  margin-left: 6px;
+}
+
+/* Lịch trả góp */
+.inst-chart {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.inst-chart__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.segmented--sm button {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.inst-chart__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 140px;
+}
+.inst-chart__col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.inst-chart__col small {
+  font-size: 10px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.inst-chart__bar {
+  width: 100%;
+  max-width: 28px;
+  border-radius: 6px 6px 2px 2px;
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.inst-chart__col[aria-pressed='true'] .inst-chart__bar {
+  background: var(--accent);
+}
+.inst-chart__col[aria-pressed='true'] small {
+  color: var(--text);
+  font-weight: 600;
+}
+.inst-chart__bars--dense {
+  gap: 2px;
+}
+.inst-chart__bars--dense .inst-chart__col small {
+  font-size: 9px;
+}
+.inst-chart__detail {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.inst-chart__detail li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+}
+.inst-chart__detail li span {
+  display: grid;
+}
+.inst-chart__detail li small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.inst-chart__end {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.reserve-card__limit {
+  margin: 4px 0 0;
+  font-size: 13px;
+}

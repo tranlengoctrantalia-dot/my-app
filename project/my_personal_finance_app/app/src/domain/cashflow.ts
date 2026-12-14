@@ -37,6 +37,15 @@ export interface Flow {
   period?: PeriodKey;
   categoryId?: string;
   person?: string;
+  /** Khoản cố định chưa có ngày trả: ngày trong dự báo là giả định. */
+  assumed?: boolean;
+}
+
+/** Ngày trả của khoản cố định: ngày đặt ở danh mục, không có thì theo khoản định kỳ cùng danh mục; chưa rõ = undefined. */
+export function fixedDueDay(data: AppData, categoryId: string): number | undefined {
+  const c = data.categories.find((x) => x.id === categoryId);
+  if (c?.dueDay) return c.dueDay;
+  return (data.recurring ?? []).find((x) => x.kind !== 'income' && x.categoryId === categoryId)?.day;
 }
 
 export interface Shortage {
@@ -143,18 +152,17 @@ export function cashflow(data: AppData, today: ISODate): Cashflow {
   const r = budgetReport(data, month);
   const cat = new Map(data.categories.map((c) => [c.id, c]));
   const saveIds = new Set(data.categories.filter(isSaveCategory).map((c) => c.id));
-  // Ngày trả cố định: lấy từ khoản định kỳ cùng danh mục (nếu có), không biết thì chừa ngay hôm nay.
-  const dueDay = new Map<string, number>();
-  for (const x of data.recurring ?? []) if (x.kind !== 'income' && !dueDay.has(x.categoryId)) dueDay.set(x.categoryId, x.day);
+  // Ngày trả cố định: ngày đặt ở danh mục / khoản định kỳ; chưa rõ thì giả định phải chừa ngay hôm nay (ghi rõ `assumed`).
   const when = (categoryId: string) => {
-    const d = dueDay.get(categoryId);
+    const d = fixedDueDay(data, categoryId);
     const date = d ? dayIn(month, d) : today;
     return date < today ? today : date;
   };
 
   const flows: Flow[] = [];
   const fixedRows = r.rows.filter((x) => cat.get(x.categoryId)?.kind === 'fixed' && !saveIds.has(x.categoryId) && x.remaining > 0);
-  for (const x of fixedRows) flows.push({ date: when(x.categoryId), kind: 'fixed', label: cat.get(x.categoryId)?.name ?? '', amount: x.remaining, out: true, categoryId: x.categoryId });
+  for (const x of fixedRows)
+    flows.push({ date: when(x.categoryId), kind: 'fixed', label: cat.get(x.categoryId)?.name ?? '', amount: x.remaining, out: true, categoryId: x.categoryId, assumed: !fixedDueDay(data, x.categoryId) || undefined });
   const fixed = sum(fixedRows.map((x) => x.remaining));
 
   const goal = saveGoal(data, month);

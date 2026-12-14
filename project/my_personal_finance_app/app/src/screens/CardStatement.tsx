@@ -15,6 +15,7 @@ import { personName, splitsOf } from '../domain/split';
 import { cardReserves } from '../domain/reserve';
 import { CardReserveCard } from '../components/Reserve';
 import { InstallmentRow } from '../components/InstallmentRow';
+import { InstallmentChart } from '../components/InstallmentChart';
 import { todayISO } from '../domain/calc';
 
 export function CardStatement({
@@ -244,6 +245,7 @@ export function CardStatement({
           </button>
         }
       >
+        {installments.length > 0 && <InstallmentChart accountId={accountId || undefined} />}
         {installments.length === 0 ? (
           <Empty>{L.card.empty}</Empty>
         ) : (

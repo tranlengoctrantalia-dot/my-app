@@ -155,7 +155,7 @@ describe('Mua được không — 8 tình huống', () => {
     expect([r.before.deficit, r.after.deficit]).toEqual([300_000, 350_000]);
   });
 
-  it('8b. Đang thiếu hôm nay, trả góp kỳ đầu hạn 16/01 (sau lương 25/12) → không làm thiếu thêm, nhưng vẫn đỏ vì đang thiếu', () => {
+  it('8b. Đang thiếu hôm nay, trả góp kỳ đầu hạn 16/01 (sau lương 25/12) → mức thiếu nhiều nhất giữ nguyên, vẫn đỏ, và báo nghĩa vụ tăng', () => {
     const d = base(100_000);
     d.budgets[0].lines = d.budgets[0].lines.filter((l) => l.categoryId !== 'family');
     d.transactions = [tx('the', '2026-10-20', 400_000, { accountId: 'cc', categoryId: 'shopping' })];
@@ -163,6 +163,14 @@ describe('Mua được không — 8 tình huống', () => {
     expect(r.before.firstShort?.amount).toBe(r.after.firstShort?.amount);
     expect(r.after.deficit).toBe(r.before.deficit);
     expect(r).toMatchObject({ verdict: 'no', reason: 'shortWorse' });
+    // 3c: mức thiếu nhiều nhất không đổi nhưng nghĩa vụ vẫn tăng 100k/tháng × 12 kỳ → phải báo.
+    expect(r.added).toEqual({ kind: 'inst', perMonth: 100_000, months: 12, from: '2027-01-16', to: '2027-12-16', total: 1_200_000 });
+  });
+
+  it('3c. Nghĩa vụ tăng thêm: quẹt thẻ một lần → cộng vào hạn thẻ; trả bằng tiền → trừ ngay', () => {
+    const d = base(10_000_000);
+    expect(canBuy(d, TODAY, { amount: 50_000, categoryId: 'food', accountId: 'cc' }).added).toEqual({ kind: 'card', amount: 50_000, due: '2027-01-16' });
+    expect(canBuy(d, TODAY, { amount: 50_000, categoryId: 'food', accountId: 'bank' }).added).toEqual({ kind: 'cash', amount: 50_000 });
   });
 
   it('vượt ngân sách danh mục nhưng đủ tiền bắt buộc → Cân nhắc, không phải Chưa nên mua', () => {

@@ -17,7 +17,8 @@ import { WalletSheet } from '../components/Wallets';
 import { Info, Sheet } from '../components/ui';
 import { PayPlanSheet, flowName, forecastName } from '../components/PayPlan';
 import { cashflow } from '../domain/cashflow';
-import { atLeastNext, forecast } from '../domain/forecast';
+import { atLeastNext, forecast, shortToday } from '../domain/forecast';
+import { AssumedNote, ForecastSheet, ShortRows, Simulate } from '../components/Forecast';
 import { endOfMonthParts, todoList, todoTone, type Todo } from '../domain/home';
 import { PaySheet, SpendSheet } from '../components/Reserve';
 import type { CardReserve } from '../domain/reserve';
@@ -183,8 +184,10 @@ export function Overview({
         </button>
         {sp.amount <= 0 && (
           <button className="today-hero__balance" onClick={() => setBalanceOpen(true)}>
-            {heroFc?.firstShort && heroFc.worstShort
-              ? tr(T.balanceShort, { date: dm(heroFc.firstShort.date), amount: money(heroFc.worstShort.amount) })
+            {heroFc && shortToday(heroFc)
+              ? tr(T.balanceToday, { amount: money(shortToday(heroFc)!.amount) })
+              : heroFc?.firstShort
+                ? tr(T.balanceSoon, { amount: money(heroFc.firstShort.amount), date: dm(heroFc.firstShort.date) })
               : sp.limitedBy === 'budget'
                 ? T.balanceBudget
                 : sp.amount < 0
@@ -551,15 +554,18 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
   const items: { key: string; title: string; sub: string; run?: () => void; tone?: string }[] = [];
   // Đầu sheet: nguyên nhân + số tiền cần cân đối; sau đó mới tới các hướng xử lý (kèm số tiền).
   // Cùng bộ dự báo với "Mua được không" (tới hết tháng sau): thiếu lần đầu và thiếu nhiều nhất tách riêng.
-  const fc = forecast(data, today, atLeastNext(today));
+  const until = atLeastNext(today);
+  const fc = forecast(data, today, until);
   const first = fc.firstShort;
-  const worst = fc.worstShort;
+  const now = shortToday(fc);
+  const [months, setMonths] = useState(false);
   const why = first
     ? tr(C.whyShort, { amount: money(first.amount), date: dm(first.date), cause: forecastName(first.cause, data.settings) })
     : sp.limitedBy === 'budget'
       ? C.whyBudget
       : C.whyCash;
-  const need = worst ? worst.amount : Math.max(0, -sp.amount);
+  // Trang chủ ưu tiên số thiếu HÔM NAY; thiếu nhiều nhất về sau nằm ở phần "Sắp tới".
+  const need = now ? now.amount : first ? first.amount : Math.max(0, -sp.amount);
   if (first) items.push({ key: 'short', title: C.plan, sub: C.planSub, run: () => go('plan'), tone: 'risk' });
   if (sal.status === 'unconfirmed' || sal.status === 'pendingUnknown')
     items.push({ key: 'salary', title: tr(C.salary, { m: Number(sal.date.slice(5, 7)) }), sub: tr(C.salarySub, { amount: money(sal.rest) }), run: () => go('salary') });
@@ -573,13 +579,19 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
       <div className={`balance-head ${first ? 'balance-head--risk' : ''}`}>
         <small>{C.cause}</small>
         <b>{why}</b>
-        {first && worst && worst.date !== first.date && <span>{tr(C.worst, { amount: money(worst.amount), date: dm(worst.date) })}</span>}
         {need > 0 && (
           <p>
-            {C.need} <b className="num">{money(need)}</b>
+            {now ? C.needToday : first ? tr(C.needSoon, { date: dm(first.date) }) : C.need} <b className="num">{money(need)}</b>
           </p>
         )}
       </div>
+      {first && fc.worstShort && fc.worstShort.date !== first.date && (
+        <>
+          <h3 className="balance-sub">{C.future}</h3>
+          <ShortRows fc={fc} worstOnly />
+        </>
+      )}
+      <AssumedNote fc={fc} />
       <h3 className="balance-sub">{C.ways}</h3>
       <ul className="todo balance-list">
         {items.map((x) => (
@@ -599,6 +611,11 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
           </li>
         ))}
       </ul>
+      <Simulate until={until} />
+      <button className="link fc-open" onClick={() => setMonths(true)}>
+        {L.fc.open} ›
+      </button>
+      {months && <ForecastSheet onClose={() => setMonths(false)} />}
     </Sheet>
   );
 }
@@ -611,6 +628,7 @@ function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endO
   const today = todayISO();
   const next = shiftPeriod(monthOf(today), 1);
   // Thẻ quẹt tháng này (sau ngày chốt) và trả góp: đến hạn tháng sau, không trừ vào cuối tháng này — chỉ để biết.
+  const [months, setMonths] = useState(false);
   const nextDue = forecast(data, today, next)
     .flows.filter((f) => f.month === next && f.out && (f.kind === 'card' || f.kind === 'installment'))
     .reduce((a, f) => a + f.amount, 0);
@@ -687,6 +705,10 @@ function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endO
           <span className="link">{sal.status === 'unconfirmed' ? T.todos.check : S.salaryChange}</span>
         </button>
       )}
+      <button className="link fc-open" onClick={() => setMonths(true)}>
+        {L.fc.open} ›
+      </button>
+      {months && <ForecastSheet onClose={() => setMonths(false)} />}
     </Sheet>
   );
 }

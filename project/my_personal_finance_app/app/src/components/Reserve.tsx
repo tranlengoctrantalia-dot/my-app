@@ -267,7 +267,7 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
   const [paying, setPaying] = useState<CardReserve | null>(null);
   const [refunding, setRefunding] = useState<Transaction | null>(null);
   const refunds = refundsOpen(data);
-  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0);
+  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0);
   if (!shown.length) return null;
   return (
     <Card title={R.title} info={R.cardInfo}>
@@ -355,6 +355,14 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                   </small>
                 </div>
               )}
+              {r.card.creditLimit ? (
+                <p className={`reserve-card__limit ${r.card.creditLimit - r.left - r.instLater < 0 ? 'neg' : 'muted'}`}>
+                  {r.card.creditLimit - r.left - r.instLater < 0
+                    ? t(R.limitOver, { amount: money(r.left + r.instLater - r.card.creditLimit), limit: money(r.card.creditLimit) })
+                    : t(R.limitLeft, { limit: money(r.card.creditLimit), left: money(r.card.creditLimit - r.left - r.instLater) })}
+                  <Info>{R.limitInfo}</Info>
+                </p>
+              ) : null}
               {r.left > 0 && (
                 <button className={`btn btn--block${shown.length === 1 ? ' btn--primary' : ''}`} data-card-pay onClick={() => setPaying(r)}>
                   {R.pay}

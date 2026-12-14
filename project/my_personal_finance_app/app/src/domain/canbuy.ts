@@ -72,7 +72,14 @@ export interface BuyResult {
   until: PeriodKey;
   /** Bình quân ngày (tham khảo, không đổi kết luận). */
   pace?: DayPace;
+  /** Nghĩa vụ tăng thêm do khoản mua: trả ngay (tiền mặt), cộng vào một hạn thẻ, hoặc mỗi tháng trong N kỳ góp. */
+  added: BuyAdded;
 }
+
+export type BuyAdded =
+  | { kind: 'cash'; amount: number }
+  | { kind: 'card'; amount: number; due: ISODate }
+  | { kind: 'inst'; perMonth: number; months: number; from: ISODate; to: ISODate; total: number };
 
 export interface DayPace {
   /** Mức chi bình quân hôm nay của danh mục = (còn lại + đã chi hôm nay) ÷ số ngày còn lại. */
@@ -222,5 +229,11 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
     reason = 'saving';
   }
   const pace = card && x.months && x.months > 1 ? undefined : dayPace(data, today, x.categoryId, Math.min(x.amount, x.myShare ?? x.amount));
-  return { before, after, verdict, reason, card, due, monthly, until, pace: pace && pace.over > 0 ? pace : undefined };
+  const added: BuyAdded =
+    monthly && monthly.length
+      ? { kind: 'inst', perMonth: monthly[1]?.amount ?? monthly[0].amount, months: monthly.length, from: monthly[0].due, to: monthly[monthly.length - 1].due, total: sum(monthly.map((m) => m.amount)) }
+      : card && due
+        ? { kind: 'card', amount: x.amount, due }
+        : { kind: 'cash', amount: x.amount };
+  return { before, after, verdict, reason, card, due, monthly, until, pace: pace && pace.over > 0 ? pace : undefined, added };
 }
