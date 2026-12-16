@@ -34,6 +34,12 @@ export interface Account {
   confirmed?: Record<PeriodKey, number>;
   /** Thẻ: tiền đã trả ở ngân hàng mà không ghi trong app, theo kỳ. Không trừ ví, không đổi số sao kê; xoá = hoàn tác. */
   paidOutside?: Record<PeriodKey, number>;
+  /**
+   * Thẻ: người dùng xác nhận ngân hàng báo đã tất toán mọi kỳ tới `through` (TASK-0021 Đợt 3d.2). Các kỳ ≤ `through` còn 0;
+   * các lần trả trong `pays` (id giao dịch) là tiền đã trả cho các kỳ đó, không chia cho kỳ nào khác.
+   * Không tạo / sửa giao dịch, không đổi số dư ví, không đổi lịch trả góp. Xoá = hoàn tác.
+   */
+  history?: { through: PeriodKey; pays: string[]; at: ISODate };
   /** Thẻ: trần quẹt tự đặt cho mỗi kỳ (không phải hạn mức ngân hàng). */
   spendCap?: number;
   /** Thẻ: hạn mức tín dụng ngân hàng cấp (khác hạn mức chi tự đặt `spendCap`). */

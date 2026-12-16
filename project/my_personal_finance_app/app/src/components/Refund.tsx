@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { cardSettings, periodInfo, periodOf, shiftPeriod, todayISO } from '../domain/calc';
 import { dm, money } from '../domain/format';
-import { dropRefund, editArrived, refundArrived, refundFailed, requestRefund, undoArrived } from '../domain/refund';
+import { dropRefund, editArrived, refundArrived, refundCame, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
 import type { Transaction } from '../domain/types';
 import { useStore } from '../store';
 import { Info, MoneyInput, Sheet } from './ui';
@@ -37,6 +37,11 @@ export function RefundSheet({ tx, onClose }: { tx: Transaction; onClose: () => v
     <Sheet title={t(F.title, { name: tx.merchant })} onClose={onClose} info={F.info}>
       <div className="form">
         {status && <p className={`refund-status refund-status--${status}`}>{status === 'pending' ? t(F.pendingSince, { date: dm(tx.refund!.date) }) : F.failed}</p>}
+        {!arrived && refundState(data, tx) === 'partial' && (
+          <p className="refund-status refund-status--pending">
+            <span className="tag tag--warn">{F.tagPartial}</span> {t(F.partialLine, { came: money(refundCame(data, tx)), left: money(tx.refund!.amount) })}
+          </p>
+        )}
         <label className="field field--big">
           <span>{F.amount}</span>
           <MoneyInput value={amount} onChange={setAmount} />

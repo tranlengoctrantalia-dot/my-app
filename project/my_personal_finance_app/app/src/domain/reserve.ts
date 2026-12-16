@@ -14,7 +14,7 @@ const monthEnd = (d: ISODate) => {
   return `${d.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
 };
 import { splitsOf } from './split';
-import type { Account, AppData, ISODate, PeriodKey } from './types';
+import type { Account, AppData, ISODate, PeriodKey, Transaction } from './types';
 
 export type PeriodStatus =
   /** Đang quẹt, chưa tới ngày chốt: chừa số đã quẹt tới hôm nay. */
@@ -141,6 +141,28 @@ export function undoPaidOutside(card: Account, period: PeriodKey): Account {
   const rest = { ...(card.paidOutside ?? {}) };
   delete rest[period];
   return { ...card, paidOutside: rest };
+}
+
+/* ---------- Kỳ cũ đã tất toán ở ngân hàng (Đợt 3d.2) ---------- */
+
+/**
+ * Lần trả có thể là tiền trả cho các kỳ ≤ `through`: trả vào thẻ trước khi kỳ kế tiếp chốt (lúc đó kỳ mới nhất đã chốt
+ * vẫn là kỳ ≤ `through`). Người dùng xem và bỏ chọn được trước khi xác nhận.
+ */
+export function historyPayments(data: AppData, card: Account, through: PeriodKey): Transaction[] {
+  const end = periodInfo(shiftPeriod(through, 1), cardSettings(data, card.id)).end;
+  return live(data)
+    .filter((t) => t.kind === 'transfer' && t.toAccountId === card.id && t.date <= end)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Xác nhận ngân hàng báo đã tất toán mọi kỳ tới `through`. Chỉ đổi thẻ: giao dịch, ví, trả góp giữ nguyên. */
+export const confirmHistory = (card: Account, through: PeriodKey, pays: string[], today: ISODate): Account => ({ ...card, history: { through, pays, at: today } });
+
+/** Hoàn tác xác nhận tất toán: quay về đúng như trước. */
+export function undoHistory(card: Account): Account {
+  const { history: _h, ...rest } = card;
+  return rest;
 }
 
 /**

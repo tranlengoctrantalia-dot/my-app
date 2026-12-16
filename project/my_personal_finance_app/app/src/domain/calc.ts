@@ -462,8 +462,15 @@ export function periodOwed(data: AppData, cardId: string, period: PeriodKey): nu
   return confirmed ?? statement(data, period, cardId).total;
 }
 
-/** Đánh dấu tay "đã trả xong" (bản cũ, hoặc "Đã trả ngoài app"). */
-const markedSettled = (data: AppData, cardId: string, period: PeriodKey) => !!data.settings.cardSettled?.includes(`${cardId}:${period}`);
+/** Đánh dấu tay "đã trả xong" (bản cũ), hoặc nằm trong các kỳ người dùng xác nhận đã tất toán (`Account.history`). */
+const markedSettled = (data: AppData, cardId: string, period: PeriodKey) =>
+  !!data.settings.cardSettled?.includes(`${cardId}:${period}`) || historySettled(data, cardId, period);
+
+/** Kỳ nằm trong phần lịch sử người dùng đã xác nhận tất toán. */
+export const historySettled = (data: AppData, cardId: string, period: PeriodKey) => {
+  const h = data.accounts.find((a) => a.id === cardId)?.history;
+  return !!h && period <= h.through;
+};
 
 function computeCardPayments(data: AppData, cardId: string): Map<PeriodKey, number> {
   const out = new Map<PeriodKey, number>();
@@ -472,7 +479,11 @@ function computeCardPayments(data: AppData, cardId: string): Map<PeriodKey, numb
   // Đã trả ở ngân hàng, không ghi trong app: tính là đã trả cho đúng kỳ đó (không đụng số sao kê, không trừ ví).
   const outside = data.accounts.find((a) => a.id === cardId)?.paidOutside ?? {};
   for (const [p, v] of Object.entries(outside)) if (v > 0) out.set(p, (out.get(p) ?? 0) + v);
-  const pays = live(data).filter((t) => isTransfer(t) && t.toAccountId === cardId).sort((a, b) => a.date.localeCompare(b.date));
+  // Lần trả đã gắn vào phần lịch sử đã tất toán: tiền đó trả cho các kỳ cũ, không chia cho kỳ nào khác (Đợt 3d.2).
+  const history = new Set(data.accounts.find((a) => a.id === cardId)?.history?.pays ?? []);
+  const pays = live(data)
+    .filter((t) => isTransfer(t) && t.toAccountId === cardId && !history.has(t.id))
+    .sort((a, b) => a.date.localeCompare(b.date));
   const cs = cardSettings(data, cardId);
   const cut = cs.cutoffDay;
   if (!pays.length) return carryCredit(data, cardId, out);
@@ -511,7 +522,12 @@ function computeCardPayments(data: AppData, cardId: string): Map<PeriodKey, numb
     const prev = shiftPeriod(open, -1);
     const plus15 = new Date(Date.parse(periodInfo(prev, cs).due) + 15 * 86_400_000).toISOString().slice(0, 10);
     const beforeApp = !tagged && prev < first && t.date <= plus15;
-    if (!beforeApp) add(tagged && tagged > open ? tagged : open, amt);
+    // Trả trong hạn của kỳ trước mà kỳ đó đã đánh dấu trả xong / trả ngoài app: tiền này là tiền trả kỳ đó,
+    // không tự thành tiền trả trước cho kỳ mới (tránh báo dư sai, Đợt 3d.2).
+    // Phần lịch sử đã xác nhận (`history`) thì không áp dụng: lần trả người dùng bỏ chọn được chia như bình thường.
+    const prevMarked = !!data.settings.cardSettled?.includes(`${cardId}:${prev}`) || (outside[prev] ?? 0) > 0;
+    const forPrev = !tagged && prevMarked && t.date <= periodInfo(prev, cs).due;
+    if (!beforeApp && !forPrev) add(tagged && tagged > open ? tagged : open, amt);
   }
   return carryCredit(data, cardId, out);
 }

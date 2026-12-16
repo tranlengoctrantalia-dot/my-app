@@ -4,6 +4,8 @@
  */
 import { owedIncoming } from './advice';
 import { salaryState, sum } from './calc';
+import { goalSaved } from './goals';
+import { refundPending } from './refund';
 import type { Cashflow, Flow, Shortage } from './cashflow';
 import type { CardReserve } from './reserve';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
@@ -38,6 +40,35 @@ export function endOfMonthParts(sp: Cashflow): EndOfMonth {
   const other = sum(inMonth.filter((f) => f.out && f.kind !== 'fixed' && f.kind !== 'card' && f.kind !== 'saving').map((f) => f.amount));
   const total = sp.cash - sp.setAway + income - fixed - cards - saving - other - sp.flexLeft;
   return { cash: sp.cash, setAway: sp.setAway, income, fixed, cards, cardFlows, saving, other, flex: sp.flexLeft, total };
+}
+
+/** Tiền để riêng / chưa về: hiện cho biết, KHÔNG cộng vào tiền hiện có hay Dự kiến cuối tháng (Đợt 3d.2). */
+export interface Aside {
+  /** Quỹ dự phòng / mục tiêu đã để riêng. */
+  fund: number;
+  /** Tiền ứng hộ, người khác còn nợ mình (công nợ phải thu). */
+  owed: number;
+  /** Tiền chờ hoàn (không phải công nợ). */
+  refund: number;
+}
+
+export function moneyAside(data: AppData, today: ISODate): Aside {
+  return {
+    fund: sum((data.goals ?? []).map(goalSaved)),
+    owed: sum(owedIncoming(data, today).map((x) => x.amount)),
+    refund: refundPending(data),
+  };
+}
+
+/**
+ * Loại thiếu tiền khoản bắt buộc: `now` = thiếu ngay hôm nay, `later` = dự kiến thiếu vào ngày sau.
+ * `temporary` = nếu thu hồi đủ tiền ứng hộ + chờ hoàn thì hết thiếu (thiếu tạm do chờ thu hồi).
+ */
+export function shortKind(sp: Cashflow, aside: Aside): { kind: 'now' | 'later'; date: ISODate; amount: number; temporary: boolean } | undefined {
+  const s = sp.shortage;
+  if (!s) return undefined;
+  // Số thiếu ở ngày bắt đầu thiếu (cùng số với trang chủ).
+  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, temporary: aside.owed + aside.refund >= s.amount };
 }
 
 /**

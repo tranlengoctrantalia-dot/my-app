@@ -32,7 +32,11 @@ export function refundArrived(tx: Transaction, opts: { date: ISODate; accountId:
     refundOf: tx.id,
     ...(opts.period ? { refundPeriod: opts.period } : {}),
   };
-  return [dropRefund(tx), back];
+  // Về ít hơn số đang chờ: Hoàn một phần, phần còn lại vẫn Chờ hoàn (Đợt 3d.2).
+  const wait = tx.refund?.amount ?? 0;
+  const rest = wait - amount;
+  const orig = tx.refund && rest > 0 ? { ...tx, refund: { ...tx.refund, amount: rest, status: 'pending' as const } } : dropRefund(tx);
+  return [orig, back];
 }
 
 /** Sửa khoản hoàn đã về (số, ngày, nơi nhận, kỳ trừ): sửa đúng khoản hoàn đó, không tạo thêm. */
@@ -45,8 +49,28 @@ export function editArrived(back: Transaction, orig: Transaction | undefined, op
 
 /** Bấm nhầm "Đã về": xoá khoản hoàn, khoản gốc quay lại Đang chờ. Trả [khoản gốc đã sửa, id khoản hoàn cần xoá]. */
 export function undoArrived(back: Transaction, orig: Transaction): [Transaction, string] {
-  return [{ ...orig, refund: { amount: -back.amount, status: 'pending', date: back.date } }, back.id];
+  // Hoàn một phần: cộng lại vào phần còn chờ.
+  const wait = orig.refund?.amount ?? 0;
+  return [{ ...orig, refund: { amount: wait - back.amount, status: 'pending', date: orig.refund?.date ?? back.date } }, back.id];
 }
+
+export type RefundState = 'pending' | 'partial' | 'done' | 'failed';
+
+/** Trạng thái hoàn tiền của khoản chi: Chờ hoàn · Hoàn một phần (đã về một phần, còn chờ) · Đã hoàn · Không về. */
+export function refundState(data: AppData, tx: Transaction): RefundState | undefined {
+  const came = data.transactions.some((x) => x.refundOf === tx.id && !x.cancelled);
+  if (tx.refund?.status === 'failed') return 'failed';
+  if (tx.refund) return came ? 'partial' : 'pending';
+  return came ? 'done' : undefined;
+}
+
+/** Đã về bao nhiêu cho khoản chi này. */
+export const refundCame = (data: AppData, tx: Transaction) =>
+  data.transactions.filter((x) => x.refundOf === tx.id && !x.cancelled).reduce((a, x) => a - x.amount, 0);
+
+/** Tổng tiền còn chờ hoàn (không phải tiền đang có, không phải công nợ). */
+export const refundPending = (data: AppData) =>
+  data.transactions.filter((t) => !t.cancelled && t.refund?.status === 'pending').reduce((a, t) => a + t.refund!.amount, 0);
 
 /** Các khoản đang chờ hoàn / hoàn không về (khoản chi còn hiệu lực). */
 export const refundsOpen = (data: AppData) => data.transactions.filter((t) => t.refund && !t.cancelled).sort((a, b) => a.refund!.date.localeCompare(b.refund!.date));

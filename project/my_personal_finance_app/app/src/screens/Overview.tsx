@@ -17,10 +17,10 @@ import { WalletSheet } from '../components/Wallets';
 import { setupSteps } from '../domain/modules';
 import { Info, Sheet } from '../components/ui';
 import { PayPlanSheet, flowName, forecastName } from '../components/PayPlan';
-import { cashflow } from '../domain/cashflow';
+import { cashflow, type Cashflow } from '../domain/cashflow';
 import { atLeastNext, forecast, shortToday } from '../domain/forecast';
 import { AssumedNote, ForecastSheet, ShortRows, Simulate } from '../components/Forecast';
-import { endOfMonthParts, todoList, todoTone, type Todo } from '../domain/home';
+import { endOfMonthParts, moneyAside, shortKind, todoList, todoTone, type Todo } from '../domain/home';
 import { PaySheet, SpendSheet } from '../components/Reserve';
 import type { CardReserve } from '../domain/reserve';
 import { CatBadge, Icon } from '../components/icons';
@@ -320,6 +320,7 @@ export function Overview({
       {eomOpen && (
         <EomSheet
           eom={eom}
+          sp={sp}
           sal={sal}
           onSalary={() => {
             setEomOpen(false);
@@ -638,11 +639,14 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
 }
 
 /** Chạm "Dự kiến cuối tháng": từng phần cộng / trừ, tổng = số trên trang chủ. */
-function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endOfMonthParts>; sal: SalaryState; onSalary: () => void; onClose: () => void }) {
+function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof endOfMonthParts>; sp: Cashflow; sal: SalaryState; onSalary: () => void; onClose: () => void }) {
   const S = T.eomSheet;
   const SS = L.today.salary;
   const { data } = useStore();
   const today = todayISO();
+  // Đợt 3d.2: quỹ để riêng, tiền ứng hộ, chờ hoàn — hiện riêng, không cộng; loại thiếu tiền.
+  const aside = moneyAside(data, today);
+  const short = shortKind(sp, aside);
   const next = shiftPeriod(monthOf(today), 1);
   // Thẻ quẹt tháng này (sau ngày chốt) và trả góp: đến hạn tháng sau, không trừ vào cuối tháng này — chỉ để biết.
   const [months, setMonths] = useState(false);
@@ -694,6 +698,36 @@ function EomSheet({ eom, sal, onSalary, onClose }: { eom: ReturnType<typeof endO
           <dd className={`num ${eom.total < 0 ? 'neg' : ''}`}>{money(eom.total)}</dd>
         </div>
       </dl>
+      {short && (
+        <p className={`eom__short ${short.kind === 'now' ? 'neg' : 'warn'}`}>
+          {short.kind === 'now' ? tr(S.shortNow, { amount: money(short.amount) }) : tr(S.shortLater, { amount: money(short.amount), date: dm(short.date) })}
+          {short.temporary && (
+            <span className="tag tag--warn">
+              {S.shortTemp}
+              <Info>{S.shortTempInfo}</Info>
+            </span>
+          )}
+        </p>
+      )}
+      {aside.fund + aside.owed + aside.refund > 0 && (
+        <>
+          <h3 className="section-title">
+            {S.asideTitle}
+            <Info>{S.asideInfo}</Info>
+          </h3>
+          <dl className="ledger eom eom--if">
+            {row(S.fund, aside.fund, 1)}
+            {row(S.owed, aside.owed, 1)}
+            {row(S.refund, aside.refund, 1)}
+            {aside.owed + aside.refund > 0 && (
+              <div className="eom__row eom__row--total">
+                <dt>{S.ifBack}</dt>
+                <dd className={`num ${eom.total + aside.owed + aside.refund < 0 ? 'neg' : ''}`}>{money(eom.total + aside.owed + aside.refund)}</dd>
+              </div>
+            )}
+          </dl>
+        </>
+      )}
       {(sal.status === 'unconfirmed' || sal.status === 'pendingUnknown') && (
         <dl className="ledger eom eom--if">
           <div className="eom__row">

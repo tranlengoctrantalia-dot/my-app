@@ -4,10 +4,10 @@
  */
 import { useState } from 'react';
 import { cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, todayISO } from '../domain/calc';
-import { refundsOpen } from '../domain/refund';
+import { refundsOpen, refundState } from '../domain/refund';
 import { RefundSheet } from './Refund';
 import { dm, money, uid } from '../domain/format';
-import { creditAvailable, markPaidOutside, saveGoal, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
+import { confirmHistory, creditAvailable, historyPayments, markPaidOutside, saveGoal, undoHistory, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
 import type { Cashflow as Spendable } from '../domain/cashflow';
 import { payOldestFirst, personName, splitsOf } from '../domain/split';
 import type { Account, Counterparty, PeriodKey, Transaction } from '../domain/types';
@@ -267,7 +267,7 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
   const [paying, setPaying] = useState<CardReserve | null>(null);
   const [refunding, setRefunding] = useState<Transaction | null>(null);
   const refunds = refundsOpen(data);
-  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0);
+  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0 || !!r.card.history);
   if (!shown.length) return null;
   return (
     <Card title={R.title} info={R.cardInfo}>
@@ -329,6 +329,12 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                       </span>
                       <b>{money(p.left)}</b>
                     </button>
+                    {p.status === 'confirmed' && p.total !== p.appTotal && (
+                      <small className="period-diff">
+                        {t(R.stmtDiff, { amount: (p.appTotal > p.total ? '+' : '−') + money(Math.abs(p.appTotal - p.total)) })}
+                        <Info>{R.stmtDiffInfo}</Info>
+                      </small>
+                    )}
                   </li>
                 ))}
                 {r.periods.length > 1 && (
@@ -370,6 +376,25 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
               )}
               <details className="fold">
                 <summary>{R.details}</summary>
+                {r.card.history && (
+                  <>
+                    <h3 className="section-title">
+                      {R.historyTitle}
+                      <Info>{R.historyInfo}</Info>
+                    </h3>
+                    <ul className="plain-list">
+                      <li className="owed-row">
+                        <span>
+                          <b>{t(R.historyLine, { date: dm(periodInfo(r.card.history.through, cardSettings(data, r.card.id)).due) })}</b>
+                          <small>{r.card.history.pays.length ? money(data.transactions.filter((x) => r.card.history!.pays.includes(x.id)).reduce((a, x) => a + x.amount, 0)) : R.historyNoPays}</small>
+                        </span>
+                        <button className="chip" onClick={() => dispatch({ type: 'upsertAccount', account: undoHistory(r.card) })}>
+                          {R.undo}
+                        </button>
+                      </li>
+                    </ul>
+                  </>
+                )}
                 {Object.entries(r.card.paidOutside ?? {}).length > 0 && (
                   <>
                     <h3 className="section-title">{R.outsideTitle}</h3>
@@ -448,7 +473,9 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                             <span>
                               <b>{x.merchant}</b>
                               <small>
-                                <span className={`tag${x.refund!.status === 'failed' ? ' tag--danger' : ' tag--warn'}`}>{x.refund!.status === 'failed' ? L.refund.tagFailed : L.refund.tagPending}</span>{' '}
+                                <span className={`tag${x.refund!.status === 'failed' ? ' tag--danger' : ' tag--warn'}`}>
+                                  {x.refund!.status === 'failed' ? L.refund.tagFailed : refundState(data, x) === 'partial' ? L.refund.tagPartial : L.refund.tagPending}
+                                </span>{' '}
                                 {dm(x.refund!.date)}
                               </small>
                             </span>
@@ -577,6 +604,7 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
   const { dispatch } = useStore();
   const was = card.confirmed?.[p.period];
   const [value, setValue] = useState(was ?? p.appTotal);
+  const [history, setHistory] = useState(false);
   const save = (n: number | undefined) => {
     const rest = { ...(card.confirmed ?? {}) };
     delete rest[p.period];
@@ -627,8 +655,70 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
             {R.paidOutside}
           </button>
         )}
+        {p.overdue && (
+          <button type="button" className="btn btn--block" data-history onClick={() => setHistory(true)}>
+            {R.historyBtn}
+          </button>
+        )}
         {p.overdue && <NewTip id="paidOutside" target="[data-paid-outside]" />}
+        {p.overdue && <NewTip id="cardHistory" target="[data-history]" />}
       </form>
+      {history && (
+        <HistorySheet
+          card={card}
+          through={p.period}
+          onClose={(done) => {
+            setHistory(false);
+            if (done) onClose();
+          }}
+        />
+      )}
+    </Sheet>
+  );
+}
+
+/** Ngân hàng báo đã tất toán: chọn các lần trả thuộc các kỳ cũ rồi xác nhận. Không tạo giao dịch, ví không đổi. */
+function HistorySheet({ card, through, onClose }: { card: Account; through: PeriodKey; onClose: (done: boolean) => void }) {
+  const { data, dispatch } = useStore();
+  const cs = cardSettings(data, card.id);
+  const pays = historyPayments(data, card, through);
+  const [picked, setPicked] = useState<string[]>(pays.map((x) => x.id));
+  const toggle = (id: string) => setPicked((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
+  return (
+    <Sheet title={R.historyTitle} info={R.historyInfo} onClose={() => onClose(false)}>
+      <div className="form">
+        <p className="pay-total">
+          <small>{R.historyThrough}</small>
+          <b>{t(R.periodLine, { date: dm(periodInfo(through, cs).due) })}</b>
+        </p>
+        <div className="field">
+          <span>{R.historyPays}</span>
+          {pays.length ? (
+            <ul className="plain-list check-list">
+              {pays.map((x) => (
+                <li key={x.id}>
+                  <label className="check-row">
+                    <input type="checkbox" checked={picked.includes(x.id)} onChange={() => toggle(x.id)} />
+                    <span>{dm(x.date)}</span>
+                    <b className="num">{money(x.amount)}</b>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <small className="muted">{R.historyNoPays}</small>
+          )}
+        </div>
+        <button
+          className="btn btn--primary btn--block"
+          onClick={() => {
+            dispatch({ type: 'upsertAccount', account: confirmHistory(card, through, picked, todayISO()) });
+            onClose(true);
+          }}
+        >
+          {R.historySave}
+        </button>
+      </div>
     </Sheet>
   );
 }

@@ -5417,3 +5417,41 @@ body:has(.pick-bar) .bot {
 .setup__step[aria-pressed='true'] svg:first-child {
   color: var(--pos);
 }
+
+/* Đợt 3d.2: chọn các lần trả thuộc kỳ đã tất toán */
+.check-list .check-row {
+  padding: 8px 0;
+  font-size: 14px;
+}
+.check-list .check-row b {
+  margin-left: auto;
+}
+.eom__short {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+.eom__short.warn {
+  color: var(--warn, #e8a13a);
+}
+.check-list .check-row input {
+  width: auto;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.eom__short + .section-title,
+.eom__short + h3 {
+  margin-top: 20px;
+}
+.period-diff {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -4px 0 8px;
+  color: var(--warn);
+  font-size: 12px;
+}
