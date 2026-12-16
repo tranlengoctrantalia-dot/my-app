@@ -1,7 +1,8 @@
+import { existingDup } from '../domain/dedupe';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isTouch } from '../viewport';
 import { cardSettings, installmentPayment, INSTALLMENT_TERMS, periodOf, shiftPeriod, todayISO } from '../domain/calc';
-import { dayLabel, money, periodLabel, uid } from '../domain/format';
+import { dayLabel, dm, money, periodLabel, uid } from '../domain/format';
 import type { Transaction, TxSplit } from '../domain/types';
 import { BUILTIN, CUSTOM, customRatios, findPreset, inferSplit, peopleOf, personName, presetLabel, received, setPaid, splitByRatio, splitsOf } from '../domain/split';
 import { useStore } from '../store';
@@ -341,6 +342,16 @@ export function TxForm({
 
   // Bấm Lưu nhanh 2 lần (hoặc Enter + bấm) trước khi bảng đóng → chỉ ghi một lần.
   const savedOnce = useRef(false);
+  /** Khoản mới giống khoản đã có (cùng nguồn, số tiền, loại, ±3 ngày, tên giống): hỏi trước khi lưu. Không tự xoá khoản nào. */
+  const dupOk = (next: Transaction) => {
+    if (tx) return true;
+    const old = existingDup(data, next);
+    if (!old) return true;
+    const line = (x: Transaction) => `${dm(x.date)} · ${x.merchant} · ${money(x.amount)}`;
+    if (confirm(`${L.dup.maybe}\n\n${L.dup.old}: ${line(old)}\n${L.dup.new}: ${line(next)}\n\n${L.dup.saveAnyway}?`)) return true;
+    savedOnce.current = false;
+    return false;
+  };
   function save() {
     if (!valid || savedOnce.current) return;
     savedOnce.current = true;
@@ -360,6 +371,7 @@ export function TxForm({
         // Trả thẻ từ nút "Ghi đã trả thẻ": nhớ là trả cho kỳ nào (đổi thẻ nhận thì bỏ).
         source: tx?.source ?? (fill?.source && toAccountId === fill.toAccountId ? fill.source : undefined),
       };
+      if (!dupOk(next)) return;
       if (onSave) onSave(next);
       else dispatch({ type: 'upsertTx', tx: next });
       if (quick && onSaved && !onSave) onSaved({ txId: next.id, label: t(Q.saved, { amount: money(amount) }) });
@@ -389,6 +401,7 @@ export function TxForm({
       cancelled: tx && cancelled ? true : undefined,
     };
     if (inst) return saveInstallment(next);
+    if (!dupOk(next)) return;
     if (onSave) onSave(next);
     else dispatch({ type: 'upsertTx', tx: next });
     // Vừa huỷ khoản mua mà đã có khoản hoàn cùng số tiền, cùng nguồn: huỷ luôn khoản hoàn, kẻo bị trừ tiền 2 lần.

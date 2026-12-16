@@ -40,6 +40,10 @@ export interface Account {
    * Không tạo / sửa giao dịch, không đổi số dư ví, không đổi lịch trả góp. Xoá = hoàn tác.
    */
   history?: { through: PeriodKey; pays: string[]; at: ISODate };
+  /** Thẻ: các dòng sao kê ngân hàng đã đọc theo kỳ (để mở lại đối soát). */
+  stmtLines?: Record<PeriodKey, { date: ISODate; merchant: string; amount: number }[]>;
+  /** Thẻ: số app tự tính lúc bắt đầu đối soát kỳ đó (để biết đã xử lý bao nhiêu). */
+  stmtStart?: Record<PeriodKey, number>;
   /** Thẻ: trần quẹt tự đặt cho mỗi kỳ (không phải hạn mức ngân hàng). */
   spendCap?: number;
   /** Thẻ: hạn mức tín dụng ngân hàng cấp (khác hạn mức chi tự đặt `spendCap`). */
@@ -146,12 +150,24 @@ export interface Transaction {
   toAccountId?: string;
   /** Nguồn nhập tự động, vd. 'gmail:<message id>' — để không nhập trùng. */
   source?: string;
-  /** Hoàn tiền đang theo dõi cho khoản chi này (TASK-0021 Đợt 2). Đã về thì thành một khoản hoàn (`refundOf`) và bỏ trường này. */
-  refund?: { amount: number; status: 'pending' | 'failed'; date: ISODate };
+  /** Hoàn tiền đang theo dõi cho khoản chi này (TASK-0021 Đợt 2). Đã về thì thành một khoản hoàn (`refundOf`) và bỏ trường này. `expect` = ngày dự kiến về. */
+  refund?: { amount: number; status: 'pending' | 'failed'; date: ISODate; expect?: ISODate };
   /** Khoản hoàn tiền của khoản chi `refundOf`. */
   refundOf?: string;
   /** Hoàn về thẻ: ngân hàng trừ vào kỳ nào (chọn tay). Bỏ trống = app tự đoán như cũ. */
   refundPeriod?: PeriodKey;
+  /** Thẻ: kỳ sao kê thực tế của khoản này sau đối soát (ngân hàng chốt lệch ngày). Bỏ trống = theo ngày giao dịch + ngày chốt. */
+  statementPeriod?: PeriodKey;
+  /** Ngày hạch toán (ngân hàng ghi sổ), có thể sau ngày giao dịch. Chỉ để đối soát / nhận diện trùng. */
+  postedDate?: ISODate;
+  /** Mã giao dịch / mã tham chiếu ngân hàng nếu có (nhận diện trùng chắc nhất). */
+  ref?: string;
+  /** Người dùng đã xác nhận khoản này KHÔNG trùng với các khoản này (Giữ cả hai). */
+  distinctFrom?: string[];
+  /** Đã gộp khoản trùng vào khoản này: giữ bản cũ để hoàn tác. */
+  mergeLog?: { dropped: Transaction; prev: Transaction; at: ISODate; relinked?: string[] }[];
+  /** Đã đối soát khớp với dòng sao kê (khoá dòng `${kỳ}|${ngày}|${số}|${tên}`). */
+  reconciled?: string;
 }
 
 export interface Installment {
@@ -172,6 +188,15 @@ export interface Installment {
   fee?: number;
   /** Phần mình chịu (0–1) khi khoản mua có chia tiền: sao kê tính đủ, ngân sách chỉ tính phần này. Bỏ trống = 1. */
   share?: number;
+  /**
+   * Tiền gốc từng hợp đồng khi gộp nhiều khoản (Đợt 3d.3). Ngân hàng làm tròn từng hợp đồng: các kỳ sau = phần nguyên,
+   * kỳ đầu gánh phần lẻ. Tổng các kỳ = đúng tiền gốc. Bỏ trống = chia đều `monthly`.
+   */
+  parts?: number[];
+  /** Số thực tế theo sao kê ngân hàng của từng kỳ (gồm phí nếu có), người dùng nhập khi đối soát. */
+  actual?: Record<PeriodKey, number>;
+  /** Lịch sử sửa số thực tế (để biết và hoàn tác). */
+  actualLog?: { period: PeriodKey; from?: number; to?: number; at: ISODate }[];
 }
 
 export interface BudgetLine {

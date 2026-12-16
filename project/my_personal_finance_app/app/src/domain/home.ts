@@ -61,14 +61,35 @@ export function moneyAside(data: AppData, today: ISODate): Aside {
 }
 
 /**
- * Loại thiếu tiền khoản bắt buộc: `now` = thiếu ngay hôm nay, `later` = dự kiến thiếu vào ngày sau.
- * `temporary` = nếu thu hồi đủ tiền ứng hộ + chờ hoàn thì hết thiếu (thiếu tạm do chờ thu hồi).
+ * Loại thiếu tiền khoản bắt buộc (Đợt 3d.3):
+ * - `kind`: `now` = thiếu ngay hôm nay, `later` = dự kiến thiếu vào `date`.
+ * - `cover`: `timed` = tiền ứng hộ đã hẹn ngày + hoàn tiền có ngày dự kiến, về TRƯỚC ngày thiếu, đủ bù → "Thiếu tạm do chờ thu hồi";
+ *   `undated` = thu hồi hết thì đủ nhưng chưa rõ ngày / về sau ngày thiếu → cảnh báo; `none` = vẫn thiếu dù thu hồi toàn bộ.
+ * - `timedIn`: số chắc về trước ngày thiếu.
  */
-export function shortKind(sp: Cashflow, aside: Aside): { kind: 'now' | 'later'; date: ISODate; amount: number; temporary: boolean } | undefined {
+export function shortKind(
+  sp: Cashflow,
+  aside: Aside,
+  data?: AppData,
+): { kind: 'now' | 'later'; date: ISODate; amount: number; cover: 'timed' | 'undated' | 'none'; timedIn: number; temporary: boolean } | undefined {
   const s = sp.shortage;
   if (!s) return undefined;
+  const timedIn = data
+    ? sum(owedIncoming(data, sp.today).filter((x) => x.promised && !x.late && x.date <= s.date).map((x) => x.amount)) +
+      sum(data.transactions.filter((t) => !t.cancelled && t.refund?.status === 'pending' && t.refund.expect && t.refund.expect <= s.date).map((t) => t.refund!.amount))
+    : 0;
+  const cover = timedIn >= s.amount ? 'timed' : aside.owed + aside.refund >= s.amount ? 'undated' : 'none';
   // Số thiếu ở ngày bắt đầu thiếu (cùng số với trang chủ).
-  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, temporary: aside.owed + aside.refund >= s.amount };
+  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, cover, timedIn, temporary: cover === 'timed' };
+}
+
+/**
+ * Vì sao số thiếu ở ngày thiếu khác số âm cuối tháng (P1-9). Số thiếu chỉ xét khoản bắt buộc, nên phần chênh là:
+ * khoản để dành (góp quỹ) trong tháng + các khoản bắt buộc sau ngày thiếu + chi tiêu dự kiến còn lại.
+ */
+export function shortGap(sp: Cashflow, short: { date: ISODate }): { after: Flow[]; flex: number } {
+  const after = sp.flows.filter((f) => f.date <= sp.monthEnd && (f.kind === 'saving' || f.date > short.date));
+  return { after, flex: sp.flexLeft };
 }
 
 /**

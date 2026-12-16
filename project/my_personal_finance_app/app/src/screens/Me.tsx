@@ -1,4 +1,6 @@
 /** Trang "Tôi" (chạm avatar, TASK-0021 Đợt 3a): các màn phụ gom về một chỗ. */
+import { findDuplicates } from '../domain/dedupe';
+import { DupSheet } from '../components/DupSheet';
 import { useState } from 'react';
 import { payables, receivables } from '../domain/calc';
 import { money } from '../domain/format';
@@ -27,6 +29,8 @@ export function Me({
 }) {
   const { data } = useStore();
   const [wallet, setWallet] = useState(false);
+  const [dups, setDups] = useState(false);
+  const dupN = findDuplicates(data).length;
   const rec = receivables(data).total;
   const owe = payables(data).total;
   const mods = modulesOf(data);
@@ -53,6 +57,7 @@ export function Me({
         {/* Tắt Chia tiền nhưng còn công nợ → vẫn hiện để không "mất" tiền người khác nợ. */}
         {(mods.split || rec > 0 || owe > 0) && row('handshake', M.split, onSplit, splitSub || undefined)}
         {row('bar_chart', M.report, onReport)}
+        {row('content_copy', L.dup.open, () => setDups(true), dupN ? t(L.dup.count, { n: dupN }) : undefined)}
         {onShared && row('users', M.shared, onShared)}
       </ul>
       <ul className="me-list card card--flush">
@@ -60,6 +65,7 @@ export function Me({
         {row('settings', M.settings, () => onSettings(), M.settingsSub)}
         {row('cloud_sync', M.backup, () => onSettings('data'))}
       </ul>
+      {dups && <DupSheet onClose={() => setDups(false)} />}
       {wallet && (
         <WalletSheet
           onClose={() => setWallet(false)}

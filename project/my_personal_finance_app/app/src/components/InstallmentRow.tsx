@@ -1,5 +1,5 @@
 /** Dòng trả góp (Ngân sách + Thẻ): tên → số trả mỗi tháng → kỳ hạn, tổng còn lại → thanh tiến độ. Chỉ hiển thị, không đổi cách tính. */
-import { installmentProgress, shiftPeriod } from '../domain/calc';
+import { installmentAmount, installmentProgress, shiftPeriod } from '../domain/calc';
 import { money, periodLabel } from '../domain/format';
 import type { Installment, PeriodKey } from '../domain/types';
 import { CatBadge } from './icons';
@@ -21,7 +21,7 @@ export function InstallmentRow({ item, period, onClick }: { item: Installment; p
           <b>{item.name}</b>
           {prog && !notYet && prog.left === 1 && <span className="tag tag--ok">{I.almostDone}</span>}
         </div>
-        <div className="inst-row__amt">{t(I.monthly, { amount: money(item.monthly) })}</div>
+        <div className="inst-row__amt">{t(I.monthly, { amount: money(installmentAmount(item, period) || item.monthly) })}</div>
         {!prog ? (
           <small className="neg">{L.card.tapToSetTerm}</small>
         ) : done ? (

@@ -3,6 +3,8 @@
  * → 1 cảnh báo quan trọng nhất → Ngân sách 4 mục ghim → Cần xử lý còn lại (dòng gọn, tối đa 3) → Gần đây 3 khoản.
  * Các ô cũ (Tài sản, Nợ, Mục tiêu, Lịch, Xu hướng) chuyển sang Kế hoạch / Tôi.
  */
+import { cardReserves, creditAvailable } from '../domain/reserve';
+import { DupSheet } from '../components/DupSheet';
 import { useEffect, useRef, useState } from 'react';
 import { budgetReport, monthOf, salaryCategoryIds, salaryState, shiftPeriod, todayISO, txInPeriod, type SalaryNote, type SalaryState } from '../domain/calc';
 import { owedIncoming } from '../domain/advice';
@@ -20,7 +22,7 @@ import { PayPlanSheet, flowName, forecastName } from '../components/PayPlan';
 import { cashflow, type Cashflow } from '../domain/cashflow';
 import { atLeastNext, forecast, shortToday } from '../domain/forecast';
 import { AssumedNote, ForecastSheet, ShortRows, Simulate } from '../components/Forecast';
-import { endOfMonthParts, moneyAside, shortKind, todoList, todoTone, type Todo } from '../domain/home';
+import { endOfMonthParts, moneyAside, shortGap, shortKind, todoList, todoTone, type Todo } from '../domain/home';
 import { PaySheet, SpendSheet } from '../components/Reserve';
 import type { CardReserve } from '../domain/reserve';
 import { CatBadge, Icon } from '../components/icons';
@@ -568,6 +570,13 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
   const today = todayISO();
   const sp = cashflow(data, today);
   const owed = owedIncoming(data, today).reduce((a, x) => a + x.amount, 0);
+  // Danh mục ăn tiêu còn ngân sách nhiều nhất: giải thích vì sao vẫn còn ngân sách mà Có thể chi = 0.
+  const budgetTop = budgetReport(data, monthOf(today))
+    .rows.filter((r) => r.remaining > 0 && data.categories.find((c) => c.id === r.categoryId)?.kind === 'spend')
+    .sort((a, b) => b.remaining - a.remaining)
+    .map((r) => ({ name: data.categories.find((c) => c.id === r.categoryId)?.name ?? '', left: r.remaining }))[0];
+  // Hạn mức thẻ còn lại: hiện riêng, không bao giờ cộng vào tiền chi được.
+  const creditLeft = cardReserves(data, today).reduce((a, r) => a + Math.max(0, creditAvailable(r) ?? 0), 0);
   const pendingRefund = data.transactions.filter((x) => !x.cancelled && x.refund?.status === 'pending').reduce((a, x) => a + (x.refund?.amount ?? 0), 0);
   const items: { key: string; title: string; sub: string; run?: () => void; tone?: string }[] = [];
   // Đầu sheet: nguyên nhân + số tiền cần cân đối; sau đó mới tới các hướng xử lý (kèm số tiền).
@@ -600,6 +609,12 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
         {need > 0 && (
           <p>
             {now ? C.needToday : first ? tr(C.needSoon, { date: dm(first.date) }) : C.need} <b className="num">{money(need)}</b>
+          </p>
+        )}
+        {sp.limitedBy !== 'budget' && budgetTop && sp.amount <= 0 && (
+          <p className="balance-note">
+            {tr(C.budgetLeft, { category: budgetTop.name, amount: money(budgetTop.left) })}
+            {creditLeft > 0 && <Info>{tr(C.creditLeft, { amount: money(creditLeft) })}</Info>}
           </p>
         )}
       </div>
@@ -646,7 +661,21 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
   const today = todayISO();
   // Đợt 3d.2: quỹ để riêng, tiền ứng hộ, chờ hoàn — hiện riêng, không cộng; loại thiếu tiền.
   const aside = moneyAside(data, today);
-  const short = shortKind(sp, aside);
+  const short = shortKind(sp, aside, data);
+  const gap = short ? shortGap(sp, short) : undefined;
+  const gapOut = gap?.after.filter((f) => f.out) ?? [];
+  // Vì sao số thiếu khác số âm cuối tháng: nằm sau (i), không hiện chữ trên màn.
+  const gapText =
+    short && gap && (gapOut.length > 0 || gap.flex > 0) && eom.total < 0 && -eom.total !== short.amount
+      ? tr(S.shortGap, {
+          date: dm(short.date),
+          items: [
+            ...gapOut.map((f) => tr(S.shortGapItem, { name: flowName(f, data.settings), amount: money(f.amount), date: dm(f.date) })),
+            ...(gap.flex > 0 ? [`${S.flex} ${money(gap.flex)}`] : []),
+          ].join(', '),
+          total: money(eom.total),
+        })
+      : undefined;
   const next = shiftPeriod(monthOf(today), 1);
   // Thẻ quẹt tháng này (sau ngày chốt) và trả góp: đến hạn tháng sau, không trừ vào cuối tháng này — chỉ để biết.
   const [months, setMonths] = useState(false);
@@ -701,12 +730,34 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
       {short && (
         <p className={`eom__short ${short.kind === 'now' ? 'neg' : 'warn'}`}>
           {short.kind === 'now' ? tr(S.shortNow, { amount: money(short.amount) }) : tr(S.shortLater, { amount: money(short.amount), date: dm(short.date) })}
-          {short.temporary && (
+          {gapText && <Info>{gapText}</Info>}
+          {short.cover === 'timed' && (
             <span className="tag tag--warn">
               {S.shortTemp}
-              <Info>{S.shortTempInfo}</Info>
+              <Info>{tr(S.shortTempInfo, { amount: money(short.timedIn), date: dm(short.date) })}</Info>
             </span>
           )}
+          {short.cover === 'undated' && (
+            <span className="tag tag--warn">
+              {S.shortUndated}
+              <Info>{tr(S.shortUndatedInfo, { amount: money(aside.owed + aside.refund), date: dm(short.date) })}</Info>
+            </span>
+          )}
+          {short.cover === 'none' && (
+            <span className="tag tag--neg">
+              {S.shortNone}
+              <Info>{tr(S.shortNoneInfo, { owed: money(aside.owed), refund: money(aside.refund) })}</Info>
+            </span>
+          )}
+        </p>
+      )}
+      {!short && sp.savingShort && (
+        <p className="eom__short warn">
+          {tr(S.shortLater, { amount: money(sp.savingShort.amount), date: dm(sp.savingShort.date) })}
+          <span className="tag">
+            {S.shortSaving}
+            <Info>{S.shortSavingInfo}</Info>
+          </span>
         </p>
       )}
       {aside.fund + aside.owed + aside.refund > 0 && (
@@ -767,6 +818,7 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
 function OddSheet({ odd, onEdit, onDismiss, onClose }: { odd: Odd[]; onEdit: (t: Transaction) => void; onDismiss: (id: string) => void; onClose: () => void }) {
   const { data } = useStore();
   const { category } = useLookups();
+  const [dups, setDups] = useState(false);
   const text = (o: Odd) =>
     o.kind === 'duplicate'
       ? tr(L.odd.duplicate, { date: dm(o.other.date) })
@@ -779,6 +831,12 @@ function OddSheet({ odd, onEdit, onDismiss, onClose }: { odd: Odd[]; onEdit: (t:
             : L.odd[o.kind];
   return (
     <Sheet title={L.odd.title} onClose={onClose}>
+      {odd.some((o) => o.kind === 'duplicate') && (
+        <button className="btn btn--block" onClick={() => setDups(true)}>
+          {L.dup.open}
+        </button>
+      )}
+      {dups && <DupSheet onClose={() => setDups(false)} />}
       <ul className="plain-list">
         {odd.map((o) => (
           <li key={o.tx.id} className="odd-row">

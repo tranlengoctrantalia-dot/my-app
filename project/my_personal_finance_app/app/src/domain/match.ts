@@ -3,19 +3,16 @@
  * tiền bạn bè trả lại đã ghi bằng nút "Đã trả", khoản chi đã ghi tay / đọc Gmail.
  * Kèm dò lệch số dư theo cột "số dư sau giao dịch" trên sao kê. Hàm thuần, không dùng React.
  */
-import { fold } from '../ai/redact';
 import { accountBalance, accountMoves, isIncome, isTransfer, live, sum } from './calc';
 import { payOldestFirst, received, setPaid, splitsOf } from './split';
 import type { Account, AppData, ISODate, Transaction } from './types';
+import { DUP_DAYS, dupLevel, sameMerchant, txClass } from './dedupe';
 
 /** Lệch ngày tối đa giữa ngày trên sao kê và ngày đã ghi trong app. */
 export const SLACK = 2;
 const days = (a: ISODate, b: ISODate) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 /** Người chuyển hay làm tròn / lệch vài trăm đồng so với số đã ghi. */
 const ROUND = 100;
-/** Hai tên có chung một từ "có nghĩa" (≥ 3 chữ, bỏ dấu). */
-const words = (s: string) => new Set(fold(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
-const sameName = (a: string, b: string) => [...words(a)].some((w) => words(b).has(w));
 
 /** Dòng sao kê này đã có trong app: không thêm nữa. */
 export type Match =
@@ -122,16 +119,27 @@ export function matchRows(data: AppData, rows: Transaction[]): { match?: Match; 
       .filter(
         (e) =>
           !usedTx.has(e.id) &&
+          !e.cancelled &&
           e.amount === t.amount &&
           isIncome(e) === inc &&
-          days(e.date, t.date) <= SLACK &&
-          (e.accountId === t.accountId || e.toAccountId === t.accountId),
+          // Đợt 3d.3: ±3 ngày (ngày giao dịch / hạch toán), cùng loại (mua / hoàn / chuyển / trả thẻ), mã giao dịch khác nhau thì không trùng.
+          days(e.date, t.date) <= DUP_DAYS &&
+          !(e.ref && t.ref && e.ref !== t.ref) &&
+          (e.accountId === t.accountId ? txClass(data, e) === txClass(data, t) : e.toAccountId === t.accountId),
       )
       .sort((a, b) => days(a.date, t.date) - days(b.date, t.date))[0];
     if (!hit) return;
     usedTx.add(hit.id);
-    if (hit.date === t.date || sameName(hit.merchant, t.merchant)) out[i].match = { kind: 'same', txId: hit.id };
-    else out[i].suggest = { kind: 'skip', txId: hit.id };
+    const sure = (!!hit.ref && hit.ref === t.ref) || (days(hit.date, t.date) <= SLACK && (hit.date === t.date || sameMerchant(hit.merchant, t.merchant)));
+    if (sure) out[i].match = { kind: 'same', txId: hit.id };
+    else out[i].suggest = { kind: 'skip', txId: hit.id, reason: 'dup' };
+  });
+
+  // 3b. Trùng ngay trong cùng một lần nhập (vd. cùng khoản vừa có email vừa có trong file): chỉ gợi ý bỏ, người dùng quyết.
+  rows.forEach((t, i) => {
+    if (!free(i) || out[i].suggest) return;
+    const j = rows.findIndex((x, k) => k < i && free(k) && dupLevel(data, x, t));
+    if (j >= 0) out[i].suggest = { kind: 'skip', reason: 'batch' };
   });
 
   // 4. Tiền vào chưa khớp: đúng bằng phần một người còn nợ → gợi ý ghi là người đó trả lại.

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { cardSettings, periodInfo, periodOf, shiftPeriod, todayISO } from '../domain/calc';
 import { dm, money } from '../domain/format';
-import { dropRefund, editArrived, refundArrived, refundCame, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
+import { dropRefund, editArrived, setRefundExpect, refundArrived, refundCame, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
 import type { Transaction } from '../domain/types';
 import { useStore } from '../store';
 import { Info, MoneyInput, Sheet } from './ui';
@@ -23,6 +23,7 @@ export function RefundSheet({ tx, onClose }: { tx: Transaction; onClose: () => v
   const [date, setDate] = useState(arrived ? tx.date : today);
   // Hoàn về thẻ: '' = để app tự đoán; còn lại = kỳ ngân hàng trừ.
   const [period, setPeriod] = useState(tx.refundPeriod ?? '');
+  const [expect, setExpect] = useState(tx.refund?.expect ?? '');
   const save = (...txs: Transaction[]) => {
     for (const x of txs) dispatch({ type: 'upsertTx', tx: x });
     onClose();
@@ -36,7 +37,8 @@ export function RefundSheet({ tx, onClose }: { tx: Transaction; onClose: () => v
   return (
     <Sheet title={t(F.title, { name: tx.merchant })} onClose={onClose} info={F.info}>
       <div className="form">
-        {status && <p className={`refund-status refund-status--${status}`}>{status === 'pending' ? t(F.pendingSince, { date: dm(tx.refund!.date) }) : F.failed}</p>}
+        {status && <p className={`refund-status refund-status--${status}`}>{status === 'pending' ? t(F.pendingSince, { date: dm(tx.refund!.date) }) : F.failed}
+          {status === 'pending' && tx.refund?.expect ? ` · ${t(F.expectLine, { date: dm(tx.refund.expect) })}` : ''}</p>}
         {!arrived && refundState(data, tx) === 'partial' && (
           <p className="refund-status refund-status--pending">
             <span className="tag tag--warn">{F.tagPartial}</span> {t(F.partialLine, { came: money(refundCame(data, tx)), left: money(tx.refund!.amount) })}
@@ -47,8 +49,25 @@ export function RefundSheet({ tx, onClose }: { tx: Transaction; onClose: () => v
           <MoneyInput value={amount} onChange={setAmount} />
         </label>
 
+        {!arrived && status !== 'failed' && !arriving && (
+          <label className="field">
+            <span>
+              {F.expect}
+              <Info>{F.expectInfo}</Info>
+            </span>
+            <input
+              type="date"
+              value={expect}
+              min={tx.date}
+              onChange={(e) => {
+                setExpect(e.target.value);
+                if (status === 'pending') dispatch({ type: 'upsertTx', tx: setRefundExpect(tx, e.target.value || undefined) });
+              }}
+            />
+          </label>
+        )}
         {!status && !arrived && (
-          <button className="btn btn--primary btn--block" disabled={amount <= 0} onClick={() => save(requestRefund(tx, amount, today))}>
+          <button className="btn btn--primary btn--block" disabled={amount <= 0} onClick={() => save(requestRefund(tx, amount, today, expect || undefined))}>
             {F.request}
           </button>
         )}

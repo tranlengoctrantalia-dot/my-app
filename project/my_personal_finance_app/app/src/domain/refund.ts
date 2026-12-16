@@ -7,7 +7,17 @@
 import { uid } from './format';
 import type { AppData, ISODate, PeriodKey, Transaction } from './types';
 
-export const requestRefund = (tx: Transaction, amount: number, date: ISODate): Transaction => ({ ...tx, refund: { amount, status: 'pending', date } });
+export const requestRefund = (tx: Transaction, amount: number, date: ISODate, expect?: ISODate): Transaction => ({
+  ...tx,
+  refund: { amount, status: 'pending', date, ...(expect ? { expect } : {}) },
+});
+
+/** Đổi ngày dự kiến hoàn (bỏ trống = chưa rõ). */
+export const setRefundExpect = (tx: Transaction, expect: ISODate | undefined): Transaction => {
+  if (!tx.refund) return tx;
+  const { expect: _e, ...r } = tx.refund;
+  return { ...tx, refund: expect ? { ...r, expect } : r };
+};
 
 export const refundFailed = (tx: Transaction): Transaction => (tx.refund ? { ...tx, refund: { ...tx.refund, status: 'failed' } } : tx);
 

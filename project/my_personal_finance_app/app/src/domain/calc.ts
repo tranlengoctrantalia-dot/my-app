@@ -114,9 +114,37 @@ export function cardSettings(data: AppData, cardId?: string): Settings {
   return { ...data.settings, cutoffDay: a.cutoffDay || data.settings.cutoffDay, dueDay: a.dueDay || data.settings.dueDay };
 }
 
-/** Giao dịch thuộc kỳ sao kê `period` (mỗi thẻ theo ngày chốt của thẻ đó). */
+/** Kỳ sao kê của một khoản: kỳ đã gán khi đối soát (`statementPeriod`), không thì theo ngày giao dịch + ngày chốt của thẻ đó. */
+export const stmtPeriodOf = (data: AppData, t: Transaction): PeriodKey => t.statementPeriod ?? periodOf(t.date, cardSettings(data, t.accountId).cutoffDay);
+
+/**
+ * Đổi ngày chốt (chung hoặc riêng một thẻ) không được làm xê dịch giao dịch của kỳ đã xác nhận / đã tất toán / đã đối soát:
+ * những khoản đó được giữ ở kỳ cũ (`statementPeriod`). Kỳ chưa xác nhận thì tính lại theo ngày chốt mới. Thẻ khác không đổi.
+ */
+export function pinOnCutoff(before: AppData, after: AppData): AppData {
+  const changed = after.accounts.filter((a) => a.kind === 'credit' && cardSettings(before, a.id).cutoffDay !== cardSettings(after, a.id).cutoffDay);
+  if (!changed.length) return after;
+  const ids = new Set(changed.map((a) => a.id));
+  const locked = (cardId: string, p: PeriodKey) => {
+    const a = before.accounts.find((x) => x.id === cardId);
+    const h = a?.history;
+    return a?.confirmed?.[p] !== undefined || !!before.settings.cardSettled?.includes(`${cardId}:${p}`) || (!!h && p <= h.through) || (a?.paidOutside?.[p] ?? 0) > 0;
+  };
+  let moved = false;
+  const transactions = after.transactions.map((t) => {
+    if (!ids.has(t.accountId) || t.statementPeriod || t.kind) return t;
+    const old = periodOf(t.date, cardSettings(before, t.accountId).cutoffDay);
+    if (old === periodOf(t.date, cardSettings(after, t.accountId).cutoffDay)) return t;
+    if (!locked(t.accountId, old) && !t.reconciled) return t;
+    moved = true;
+    return { ...t, statementPeriod: old };
+  });
+  return moved ? { ...after, transactions } : after;
+}
+
+/** Giao dịch thuộc kỳ sao kê `period` (mỗi thẻ theo ngày chốt của thẻ đó; kỳ đã gán khi đối soát được ưu tiên). */
 export function txInStatement(data: AppData, period: PeriodKey): Transaction[] {
-  return live(data).filter((t) => periodOf(t.date, cardSettings(data, t.accountId).cutoffDay) === period);
+  return live(data).filter((t) => stmtPeriodOf(data, t) === period);
 }
 
 /** Các kỳ hạn trả góp hay gặp. */
@@ -135,10 +163,43 @@ export function installmentPayment(principal: number, months: number, ratePerYea
   return Math.round(r ? (principal * r) / (1 - Math.pow(1 + r, -months)) : principal / months);
 }
 
-/** Số tiền trả góp tính vào kỳ này (kỳ đầu cộng thêm phí chuyển đổi). */
+/**
+ * Gốc phải trả của một kỳ theo từng hợp đồng (ngân hàng làm tròn từng hợp đồng: kỳ sau = phần nguyên, kỳ đầu gánh phần lẻ).
+ * Không có `parts` / có lãi → chia đều `monthly`.
+ */
+export function installmentPrincipal(i: Installment, period: PeriodKey): number {
+  if (!installmentActive(i, period)) return 0;
+  if (!i.parts?.length || !i.months || i.ratePerYear) return i.monthly;
+  const n = i.months;
+  const first = period === i.firstPeriod;
+  return sum(i.parts.map((p) => (first ? p - Math.floor(p / n) * (n - 1) : Math.floor(p / n))));
+}
+
+/** Số tiền trả góp tính vào kỳ này: số thực tế đã nhập theo sao kê, không thì gốc theo hợp đồng (+ phí chuyển đổi ở kỳ đầu). */
 export function installmentAmount(i: Installment, period: PeriodKey): number {
   if (!installmentActive(i, period)) return 0;
-  return i.monthly + (period === i.firstPeriod ? i.fee ?? 0 : 0);
+  const actual = i.actual?.[period];
+  if (actual !== undefined) return actual;
+  return installmentPrincipal(i, period) + (period === i.firstPeriod ? i.fee ?? 0 : 0);
+}
+
+/** Nhập số thực tế của một kỳ theo sao kê (bỏ trống = về số app tính). Ghi lịch sử để hoàn tác. */
+export function setInstallmentActual(i: Installment, period: PeriodKey, amount: number | undefined, today: ISODate): Installment {
+  const from = i.actual?.[period];
+  const actual = { ...(i.actual ?? {}) };
+  if (amount === undefined) delete actual[period];
+  else actual[period] = amount;
+  return { ...i, actual, actualLog: [...(i.actualLog ?? []), { period, from, to: amount, at: today }] };
+}
+
+/** Các hợp đồng của một khoản gộp: tiền gốc từng khoản quẹt đã chuyển thành trả góp này (dữ liệu cũ chưa có `parts`). */
+export function installmentParts(data: AppData, i: Installment): number[] | undefined {
+  if (i.parts?.length || i.ratePerYear || !i.months) return i.parts;
+  const linked = data.transactions.filter((t) => t.installmentId === i.id && !t.cancelled).map((t) => t.amount);
+  if (linked.length < 1 || (i.principal !== undefined && sum(linked) !== i.principal)) return undefined;
+  // Chỉ nâng cấp khi số đều hiện tại đúng là tổng gốc chia đều (không phải số người dùng tự nhập khác đi).
+  if (Math.abs(i.monthly * i.months - sum(linked)) > i.months) return undefined;
+  return linked;
 }
 
 /** Phần mình chịu của kỳ trả góp (khoản mua có chia tiền): dùng cho ngân sách; sao kê / số dư thẻ vẫn tính đủ. */
@@ -168,6 +229,8 @@ export function mergeInstallment(
     principal,
     fee: o.fee || undefined,
     share: principal > 0 && mine !== principal ? mine / principal : undefined,
+    // Mỗi khoản quẹt là một hợp đồng: ngân hàng làm tròn từng hợp đồng.
+    parts: txs.length > 1 ? txs.map((t) => t.amount) : undefined,
   };
   return { item, txs: txs.map((t) => ({ ...t, installmentId: o.id })) };
 }
@@ -176,8 +239,12 @@ export function mergeInstallment(
 export function installmentProgress(i: Installment, period: PeriodKey) {
   if (!i.months) return null;
   const paid = Math.max(0, Math.min(installmentIndex(i, period), i.months));
+  const end = shiftPeriod(i.firstPeriod, i.months - 1);
+  // Còn phải trả = tổng các kỳ sau (theo từng hợp đồng / số thực tế đã nhập).
+  let amountLeft = 0;
+  for (let p = shiftPeriod(i.firstPeriod, paid); p <= end; p = shiftPeriod(p, 1)) amountLeft += installmentAmount(i, p);
   // Kỳ trả cuối (YYYY-MM) để hiện "hết MM/YYYY".
-  return { paid, left: i.months - paid, amountLeft: (i.months - paid) * i.monthly, end: shiftPeriod(i.firstPeriod, i.months - 1) };
+  return { paid, left: i.months - paid, amountLeft, end };
 }
 
 export function installmentIndex(i: Installment, period: PeriodKey): number {
@@ -224,7 +291,7 @@ export function lateRefunds(data: AppData): Map<string, { cardId: string; period
     const movedOut = new Map<PeriodKey, number>();
     const movedIn = new Map<PeriodKey, number>();
     for (const r of refunds) {
-      const own = periodOf(r.date, cs.cutoffDay);
+      const own = stmtPeriodOf(data, r);
       const prev = shiftPeriod(own, -1);
       const info = periodInfo(prev, cs);
       // Người dùng đã chọn kỳ (Đợt 2): theo đúng lựa chọn, không đoán.
@@ -238,7 +305,7 @@ export function lateRefunds(data: AppData): Map<string, { cardId: string; period
       }
       if (r.date > info.due || data.settings.cardSettled?.includes(`${card.id}:${prev}`)) continue;
       // Hoàn cho món mua cùng kỳ (mua rồi trả hàng sau ngày chốt): hai khoản bù nhau ở kỳ này, không đụng kỳ trước.
-      if (tx.some((p) => p.accountId === card.id && isSpending(p) && p.amount === -r.amount && p.date <= r.date && periodOf(p.date, cs.cutoffDay) === own)) continue;
+      if (tx.some((p) => p.accountId === card.id && isSpending(p) && p.amount === -r.amount && p.date <= r.date && stmtPeriodOf(data, p) === own)) continue;
       // Ngân hàng chỉ trừ vào số phải trả khi mình trả SAU lúc tiền hoàn về (tới hạn trả). Chưa ghi lần trả đó thì thôi.
       if (!pays.some((p) => p.date >= r.date && p.date <= info.due)) continue;
       const total =
@@ -420,9 +487,8 @@ const paymentsCache = new WeakMap<AppData, { sig: readonly unknown[]; byCard: Ma
 
 /** Kỳ đầu tiên thẻ có giao dịch / trả góp (để không bỏ sót kỳ cũ còn nợ, dù quá hạn bao lâu). */
 export function firstCardPeriod(data: AppData, cardId: string, fallback: PeriodKey): PeriodKey {
-  const cut = cardSettings(data, cardId).cutoffDay;
   let first = fallback;
-  for (const t of data.transactions) if (t.accountId === cardId && !t.cancelled) first = periodOf(t.date, cut) < first ? periodOf(t.date, cut) : first;
+  for (const t of data.transactions) if (t.accountId === cardId && !t.cancelled) first = stmtPeriodOf(data, t) < first ? stmtPeriodOf(data, t) : first;
   for (const i of data.installments) if (i.accountId === cardId && i.firstPeriod < first) first = i.firstPeriod;
   // Không giới hạn số năm: khoản nợ cũ chưa tất toán vẫn phải hiện (TASK-0021 Đợt 2.1).
   return first;
@@ -430,9 +496,8 @@ export function firstCardPeriod(data: AppData, cardId: string, fallback: PeriodK
 
 /** Kỳ cuối cùng thẻ có khoản phải trả (giao dịch / kỳ trả góp cuối). */
 function lastCardPeriod(data: AppData, cardId: string, from: PeriodKey): PeriodKey {
-  const cut = cardSettings(data, cardId).cutoffDay;
   let last = from;
-  for (const t of data.transactions) if (t.accountId === cardId && !t.cancelled && periodOf(t.date, cut) > last) last = periodOf(t.date, cut);
+  for (const t of data.transactions) if (t.accountId === cardId && !t.cancelled && stmtPeriodOf(data, t) > last) last = stmtPeriodOf(data, t);
   for (const i of data.installments) {
     if (i.accountId !== cardId || !i.months) continue;
     const end = shiftPeriod(i.firstPeriod, i.months - 1);

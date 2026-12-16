@@ -5455,3 +5455,70 @@ body:has(.pick-bar) .bot {
   color: var(--warn);
   font-size: 12px;
 }
+
+/* ---------- Kiểm tra chênh lệch (3d.3) ---------- */
+.period-diff {
+  flex-wrap: wrap;
+}
+.period-diff__btn {
+  margin-left: auto;
+  padding: 2px 0;
+  font-size: 12px;
+}
+.rec-row:has(.rec-acts) {
+  flex-wrap: wrap;
+}
+.rec-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+.rec-acts .chip {
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.dup-pair {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+.dup-pair > .tag {
+  justify-self: start;
+  margin-left: 0;
+}
+.dup-tx {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 10px;
+}
+.dup-tx > small {
+  grid-column: 1 / -1;
+}
+.dup-tx > span {
+  display: grid;
+  min-width: 0;
+}
+.dup-tx > span small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.tag--neg {
+  margin-left: 6px;
+  color: var(--neg);
+  background: color-mix(in srgb, var(--neg) 15%, transparent);
+}
+.eom__gap {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.eom__gap + .section-title,
+.eom__gap + h3 {
+  margin-top: 20px;
+}
+.balance-note {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}

@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import { dm, money, uid } from '../domain/format';
 import { reconcile, type StatementLine } from '../domain/reconcile';
-import type { PeriodKey, Transaction } from '../domain/types';
+import type { AppData, PeriodKey, Transaction } from '../domain/types';
 import { cardSettings, periodInfo } from '../domain/calc';
 import { GmailError, bankQuery, fetchBankEmails } from '../sync/gmail';
 import { CLIENT_ID } from '../sync/googleDrive';
@@ -15,7 +15,66 @@ import { Rich, t } from '../i18n';
 
 const R = L.reconcile;
 const hasClientId = !!CLIENT_ID;
-type Line = StatementLine & { categoryId: string };
+export type Line = StatementLine & { categoryId: string };
+
+/**
+ * Đọc sao kê thẻ của một kỳ từ file (PDF / ảnh) hoặc email ngân hàng → các dòng (dương = chi, âm = hoàn).
+ * Dùng chung cho Đối chiếu sao kê và Kiểm tra chênh lệch (Đợt 3d.3). `warn`: lỗi không chặn (PDF có mật khẩu bị bỏ qua…).
+ */
+export async function readStatementLines(
+  data: AppData,
+  accountId: string,
+  period: PeriodKey,
+  source: { files?: File[]; gmail?: boolean },
+  warn: (msg: string) => void,
+): Promise<Line[]> {
+  const info = periodInfo(period, cardSettings(data, accountId));
+  // Dùng lại phần đọc PDF / AI / Gmail của "AI quét"; chỉ tải khi cần.
+  const [{ readPdf, PdfSkipped }, ex, { extractLocally }, { getApiKey }] = await Promise.all([
+    import('../ai/pdf'),
+    import('../ai/extract'),
+    import('../ai/local'),
+    import('../ai/key'),
+  ]);
+  const files = source.files ?? [];
+  const images = await Promise.all(files.filter((f) => f.type.startsWith('image/')).map(ex.fileToImage));
+  const docs: { name: string; text: string }[] = [];
+  const openPdf = async (bytes: Uint8Array, name: string, owner: string) => {
+    try {
+      const pdf = await readPdf(bytes, name, owner);
+      images.push(...pdf.images);
+      return pdf.text;
+    } catch (e) {
+      if (!(e instanceof PdfSkipped)) throw e;
+      warn(e.message);
+      return '';
+    }
+  };
+  for (const f of files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) {
+    const text = await openPdf(new Uint8Array(await f.arrayBuffer()), f.name, 'file');
+    if (text) docs.push({ name: f.name, text });
+  }
+  // Email ngân hàng trong kỳ sao kê (cả file sao kê PDF đính kèm nếu có).
+  const emails = source.gmail ? await fetchBankEmails({ query: bankQuery(info.start, info.due), max: 100, skipIds: new Set() }) : [];
+  for (const m of emails) {
+    for (const a of m.attachments ?? []) {
+      const text = await openPdf(a.data, a.filename, m.from.match(/<([^>]+)>/)?.[1] ?? m.from);
+      if (text) m.text += `\n\n[Tệp đính kèm: ${a.filename}]\n${text}`;
+    }
+    delete m.attachments;
+  }
+  if (source.gmail && !emails.length) throw new Error(R.noEmails);
+  const today = new Date().toISOString().slice(0, 10);
+  if (!getApiKey() && images.length) throw new Error(R.needAi);
+  const rows = getApiKey() ? await ex.extractTransactions(data, { images, docs, emails }, today) : extractLocally(data, { docs, emails }, today);
+  return (
+    rows
+      .filter((r) => r.type !== 'income')
+      // Email: chỉ lấy khoản trong kỳ và không phải của nguồn tiền khác (email báo trừ tài khoản ngân hàng…).
+      .filter((r) => !source.gmail || (r.date >= info.start && r.date <= info.end && (r.accountId === accountId || !data.accounts.some((a) => a.id === r.accountId))))
+      .map((r) => ({ date: r.date, merchant: r.merchant, amount: r.type === 'refund' ? -Math.abs(r.amount) : Math.abs(r.amount), categoryId: r.categoryId }))
+  );
+}
 
 export function ReconcileSheet({
   accountId,
@@ -44,54 +103,7 @@ export function ReconcileSheet({
     setBusy(true);
     setError('');
     try {
-      // Dùng lại phần đọc PDF / AI / Gmail của "AI quét"; chỉ tải khi cần.
-      const [{ readPdf, PdfSkipped }, ex, { extractLocally }, { getApiKey }] = await Promise.all([
-        import('../ai/pdf'),
-        import('../ai/extract'),
-        import('../ai/local'),
-        import('../ai/key'),
-      ]);
-      const files = source.files ?? [];
-      const images = await Promise.all(files.filter((f) => f.type.startsWith('image/')).map(ex.fileToImage));
-      const docs: { name: string; text: string }[] = [];
-      const openPdf = async (bytes: Uint8Array, name: string, owner: string) => {
-        try {
-          const pdf = await readPdf(bytes, name, owner);
-          images.push(...pdf.images);
-          return pdf.text;
-        } catch (e) {
-          if (!(e instanceof PdfSkipped)) throw e;
-          setError(e.message);
-          return '';
-        }
-      };
-      for (const f of files.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name))) {
-        const text = await openPdf(new Uint8Array(await f.arrayBuffer()), f.name, 'file');
-        if (text) docs.push({ name: f.name, text });
-      }
-      // Email ngân hàng trong kỳ sao kê (cả file sao kê PDF đính kèm nếu có).
-      const emails = source.gmail ? await fetchBankEmails({ query: bankQuery(info.start, info.due), max: 100, skipIds: new Set() }) : [];
-      for (const m of emails) {
-        for (const a of m.attachments ?? []) {
-          const text = await openPdf(a.data, a.filename, m.from.match(/<([^>]+)>/)?.[1] ?? m.from);
-          if (text) m.text += `\n\n[Tệp đính kèm: ${a.filename}]\n${text}`;
-        }
-        delete m.attachments;
-      }
-      if (source.gmail && !emails.length) throw new Error(R.noEmails);
-      const today = new Date().toISOString().slice(0, 10);
-      const rows = getApiKey()
-        ? await ex.extractTransactions(data, { images, docs, emails }, today)
-        : images.length
-          ? (() => {
-              throw new Error(R.needAi);
-            })()
-          : extractLocally(data, { docs, emails }, today);
-      const out = rows
-        .filter((r) => r.type !== 'income')
-        // Email: chỉ lấy khoản trong kỳ và không phải của nguồn tiền khác (email báo trừ tài khoản ngân hàng…).
-        .filter((r) => !source.gmail || (r.date >= info.start && r.date <= info.end && (r.accountId === accountId || !data.accounts.some((a) => a.id === r.accountId))))
-        .map((r) => ({ date: r.date, merchant: r.merchant, amount: r.type === 'refund' ? -Math.abs(r.amount) : Math.abs(r.amount), categoryId: r.categoryId }));
+      const out = await readStatementLines(data, accountId, period, source, setError);
       if (!out.length) setError(R.nothing);
       setLines(out);
       setDone(new Set());

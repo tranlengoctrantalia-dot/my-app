@@ -2,6 +2,7 @@
  * TASK-0019 — Còn tiêu được (tính theo tiền thật), Tiền thẻ cần chừa từng thẻ, Để dành tháng.
  * Số tính ở domain/reserve.ts; ở đây chỉ hiển thị + các nút ghi.
  */
+import { PeriodCheckSheet, diffText } from './PeriodCheck';
 import { useState } from 'react';
 import { cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, todayISO } from '../domain/calc';
 import { refundsOpen, refundState } from '../domain/refund';
@@ -263,6 +264,7 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
   const { data, dispatch } = useStore();
   const today = todayISO();
   const [confirming, setConfirming] = useState<{ card: Account; p: CardPeriod } | null>(null);
+  const [checking, setChecking] = useState<{ card: Account; period: string } | null>(null);
   const [receiving, setReceiving] = useState<{ card: Account; who: Counterparty; owed: number; txs: Transaction[]; keep: boolean } | null>(null);
   const [paying, setPaying] = useState<CardReserve | null>(null);
   const [refunding, setRefunding] = useState<Transaction | null>(null);
@@ -331,8 +333,11 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                     </button>
                     {p.status === 'confirmed' && p.total !== p.appTotal && (
                       <small className="period-diff">
-                        {t(R.stmtDiff, { amount: (p.appTotal > p.total ? '+' : '−') + money(Math.abs(p.appTotal - p.total)) })}
+                        {diffText(p.appTotal - p.total)}
                         <Info>{R.stmtDiffInfo}</Info>
+                        <button className="link period-diff__btn" data-period-check onClick={() => setChecking({ card: r.card, period: p.period })}>
+                          {L.check.button}
+                        </button>
                       </small>
                     )}
                   </li>
@@ -503,6 +508,8 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
           onClose={() => setPaying(null)}
         />
       )}
+      {checking && <PeriodCheckSheet card={checking.card} period={checking.period} onClose={() => setChecking(null)} />}
+      {checking === null && <NewTip id="periodCheck" target="[data-period-check]" />}
       {confirming && <ConfirmSheet card={confirming.card} p={confirming.p} onClose={() => setConfirming(null)} />}
       {receiving && <ReceiveSheet {...receiving} onClose={() => setReceiving(null)} />}
       {refunding && <RefundSheet tx={refunding} onClose={() => setRefunding(null)} />}
@@ -605,6 +612,7 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
   const was = card.confirmed?.[p.period];
   const [value, setValue] = useState(was ?? p.appTotal);
   const [history, setHistory] = useState(false);
+  const [check, setCheck] = useState(false);
   const save = (n: number | undefined) => {
     const rest = { ...(card.confirmed ?? {}) };
     delete rest[p.period];
@@ -639,9 +647,14 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
           {value === p.appTotal ? (
             <span className="tag tag--ok">{R.diffMatch}</span>
           ) : (
-            <span className="tag tag--warn">{t(R.diff, { amount: (value > p.appTotal ? '+' : '−') + money(Math.abs(value - p.appTotal)) })}</span>
+            <span className="tag tag--warn">{diffText(p.appTotal - value)}</span>
           )}
         </p>
+        {value !== p.appTotal && (
+          <button type="button" className="btn btn--block" onClick={() => setCheck(true)}>
+            {L.check.button}
+          </button>
+        )}
         <button className="btn btn--primary btn--block" type="submit">
           {R.confirmSave}
         </button>
@@ -663,6 +676,7 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
         {p.overdue && <NewTip id="paidOutside" target="[data-paid-outside]" />}
         {p.overdue && <NewTip id="cardHistory" target="[data-history]" />}
       </form>
+      {check && <PeriodCheckSheet card={card} period={p.period} onClose={() => setCheck(false)} />}
       {history && (
         <HistorySheet
           card={card}

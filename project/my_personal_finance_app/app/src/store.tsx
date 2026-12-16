@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useState, ty
 import { starterCategories, starterData } from './data/starter';
 import { mergeSamePeople, migratePeople, migratePresets } from './domain/split';
 import type { Account, AppData, Budget, Category, Goal, Installment, Recurring, Settings, Transaction } from './domain/types';
-import { adjustFor, balanceAnchor, recurringDue } from './domain/calc';
+import { adjustFor, balanceAnchor, installmentParts, pinOnCutoff, recurringDue } from './domain/calc';
 import { endOfDayTs, withImport } from './domain/match';
 import { findPreset, splitByRatio } from './domain/split';
 import { uid } from './domain/format';
@@ -44,8 +44,10 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 }
 
 function reducer(s: AppData, a: Action): AppData {
-  if (a.type === 'replace') return mergeSamePeople(a.data);
-  const next = apply(s, a);
+  // Khôi phục / đồng bộ bản sao lưu: nâng cấp dữ liệu cũ như lúc mở app.
+  if (a.type === 'replace') return migrate(a.data);
+  // Đổi ngày chốt: giữ giao dịch của kỳ đã xác nhận ở đúng kỳ cũ (Đợt 3d.3).
+  const next = a.type === 'upsertAccount' || a.type === 'settings' ? pinOnCutoff(s, apply(s, a)) : apply(s, a);
   // Không có gì thay đổi (vd. chưa tới ngày ghi định kỳ) → giữ nguyên, khỏi sao lưu lại.
   if (next === s) return s;
   // Đóng dấu thời gian sửa để biết bản trên máy hay bản trên Drive mới hơn.
@@ -192,7 +194,12 @@ export function migrate(d: AppData): AppData {
   const categories = d.categories.map((c) => (renamed[c.id]?.[0] === c.name ? { ...c, name: renamed[c.id][1] } : c));
   // Thêm các danh mục mặc định mới (khoản thu, hóa đơn…) nếu bản cũ chưa có.
   for (const c of starterCategories) if (!categories.some((x) => x.id === c.id)) categories.push(c);
-  return mergeSamePeople({ ...d, categories, settings: {
+  // Đợt 3d.3: trả góp gộp nhiều khoản → lưu gốc từng hợp đồng (ngân hàng làm tròn từng hợp đồng).
+  const installments = (d.installments ?? []).map((i) => {
+    const parts = i.parts ?? installmentParts(d, i);
+    return parts && !i.parts ? { ...i, parts } : i;
+  });
+  return mergeSamePeople({ ...d, categories, installments, settings: {
       ...d.settings,
       splitPresets: migratePresets(d.settings, d.transactions),
       splitV2: true,

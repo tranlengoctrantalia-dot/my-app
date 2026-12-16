@@ -116,7 +116,7 @@ export function Budget({ period, setPeriod, onEdit }: { period: PeriodKey; setPe
       )}
       {editing && <BudgetForm period={period} budget={r.budget ?? prev} onClose={() => setEditing(false)} />}
       {line && <BudgetLineSheet row={line} budget={r.budget} period={period} onEdit={onEdit} onClose={() => setLine(null)} />}
-      {inst && <InstallmentForm item={inst} onClose={() => setInst(null)} />}
+      {inst && <InstallmentForm item={inst} period={period} onClose={() => setInst(null)} />}
     </div>
   );
 }

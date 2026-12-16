@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { periodLeft, cardSettings, INSTALLMENT_TERMS, otherShare, sum, statementPaid, periodRange, installmentActive, installmentPayment, periodInfo, shiftPeriod, statement } from '../domain/calc';
+import { periodLeft, cardSettings, INSTALLMENT_TERMS, otherShare, sum, statementPaid, periodRange, installmentActive, installmentAmount, installmentPayment, setInstallmentActual, periodInfo, shiftPeriod, statement } from '../domain/calc';
 import { dm, money, periodLabel } from '../domain/format';
 import type { Account, Installment, PeriodKey, Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
-import { Card, Empty, MoneyInput, PeriodPicker, Sheet } from '../components/ui';
+import { Card, Empty, Info, MoneyInput, PeriodPicker, Sheet } from '../components/ui';
 import { TxRow } from './Transactions';
 import { ReconcileSheet } from '../components/Reconcile';
 import { Art, CatBadge, Icon } from '../components/icons';
@@ -268,7 +268,7 @@ export function CardStatement({
         </button>
       )}
       {cardForm && <AccountForm cardOnly account={cardForm === 'new' ? undefined : cardForm} onClose={() => setCardForm(null)} onSaved={setPicked} />}
-      {editing && <InstallmentForm item={editing} onClose={() => setEditing(null)} />}
+      {editing && <InstallmentForm item={editing} period={period} onClose={() => setEditing(null)} />}
     </div>
   );
 }
@@ -278,8 +278,19 @@ const LEND = '__lend';
 const groupOf = (t: Transaction) => (t.kind === 'lend' ? LEND : t.categoryId);
 
 /** Sửa khoản trả góp (kỳ hạn, lãi, phí…). Tạo mới ở form ghi chi, công tắc Trả góp. */
-export function InstallmentForm({ item, onClose }: { item: Installment; onClose: () => void }) {
+export function InstallmentForm({ item, period, onClose }: { item: Installment; period?: PeriodKey; onClose: () => void }) {
   const { data, dispatch } = useStore();
+  // Số thực ngân hàng thu kỳ đang xem (làm tròn / phí khác kỳ khác). Lưu riêng, có lịch sử, bỏ được.
+  const live = data.installments.find((x) => x.id === item.id) ?? item;
+  const showActual = !!period && installmentActive(live, period);
+  const actualNow = period ? installmentAmount(live, period) : 0;
+  const autoNow = period ? installmentAmount({ ...live, actual: undefined }, period) : 0;
+  const [actual, setActual] = useState(actualNow);
+  const putActual = (n: number | undefined) => {
+    if (!period) return;
+    dispatch({ type: 'upsertInstallment', item: setInstallmentActual(live, period, n, todayISO()) });
+    if (n === undefined) setActual(autoNow);
+  };
   const credit = data.accounts.filter((a) => a.kind === 'credit');
   const [name, setName] = useState(item.name);
   const [principal, setPrincipal] = useState(item.principal ?? 0);
@@ -403,6 +414,35 @@ export function InstallmentForm({ item, onClose }: { item: Installment; onClose:
               ? t(L.coach.instOver, { monthly: money(monthly), amount: money(-roomAfter) })
               : t(roomAfter < room.flexPlanned ? L.coach.instTight : L.coach.instOk, { monthly: money(monthly), room: money(roomAfter), planned: money(room.flexPlanned) })}
           </p>
+        )}
+        {showActual && period && (
+          <div className="field">
+            <span>
+              {t(L.card.actual, { period: periodLabel(period) })}
+              <Info>{L.card.actualInfo}</Info>
+            </span>
+            <MoneyInput value={actual} onChange={setActual} />
+            {actual !== actualNow && (
+              <button type="button" className="btn btn--block" onClick={() => putActual(actual)}>
+                {L.card.actualSave}
+              </button>
+            )}
+            {live.actual?.[period] !== undefined && (
+              <button type="button" className="link" onClick={() => putActual(undefined)}>
+                {t(L.card.actualUndo, { amount: money(autoNow) })}
+              </button>
+            )}
+            {(live.actualLog ?? []).slice(-3).map((x, i) => (
+              <small key={i} className="muted">
+                {t(L.card.actualLog, {
+                  period: periodLabel(x.period),
+                  from: x.from === undefined ? L.card.actualAuto : money(x.from),
+                  to: x.to === undefined ? L.card.actualAuto : money(x.to),
+                  date: dm(x.at),
+                })}
+              </small>
+            ))}
+          </div>
         )}
         <button className="btn btn--primary btn--block" type="submit" disabled={!name.trim() || monthly <= 0}>
           {L.card.save}

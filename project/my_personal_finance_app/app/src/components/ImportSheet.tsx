@@ -412,7 +412,7 @@ ${pdf.text}`;
                       >
                         <Icon name={r.useSuggest ? 'check' : 'add'} size={16} />
                         {r.suggest.ai && <b>AI</b>} {sugLabel(r.suggest)}
-                        {r.suggest.reason && <Info>{r.suggest.reason}</Info>}
+                        {r.suggest.reason && <Info>{r.suggest.reason === 'dup' ? L.dup.maybe : r.suggest.reason === 'batch' ? L.dup.batch : r.suggest.reason}</Info>}
                       </button>
                     )}
                   </li>
