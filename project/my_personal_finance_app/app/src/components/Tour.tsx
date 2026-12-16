@@ -67,7 +67,18 @@ export function isShown(el: Element | null) {
   return true;
 }
 
-const findShown = (sel: string) => [...document.querySelectorAll(sel)].find(isShown) ?? null;
+/**
+ * Phần cần chỉ đang bị một bảng (sheet) che (Đợt 3d.4): mở sheet đối soát trên màn Thẻ thì spotlight của màn Thẻ phía dưới
+ * tạm dừng, đóng sheet thì hiện lại. Chỉ phần nằm trong sheet trên cùng mới được chỉ.
+ */
+export function underSheet(el: Element) {
+  const sheets = document.querySelectorAll('.sheet');
+  if (!sheets.length) return false;
+  return el.closest('.sheet') !== sheets[sheets.length - 1];
+}
+
+const findShown = (sel: string) => [...document.querySelectorAll(sel)].find((el) => isShown(el) && !underSheet(el)) ?? null;
+const anyShown = (steps: TourStep[]) => steps.some((s) => !!findShown(s.target));
 
 /**
  * Đưa phần cần chỉ vào giữa màn hình. Nằm trong khung cuộn riêng (bảng nhập) thì cuộn khung đó;
@@ -92,6 +103,8 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
   const [active, setActive] = useState(false);
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
+  // Đếm số lần tạm dừng: đổi thì vẽ lại / xếp hàng lại.
+  const [paused, setPaused] = useState(0);
   const visible = steps.filter((s) => !!findShown(s.target));
   const step = visible[i];
 
@@ -100,7 +113,8 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
     if (tourSeen(id)) return;
     let ready = false;
     const tryStart = () => {
-      if (!ready || tourSeen(id) || !claim(id)) return;
+      // Phần cần chỉ chưa hiện / đang bị sheet che: chưa giành lượt, đợi.
+      if (!ready || tourSeen(id) || !anyShown(steps) || !claim(id)) return;
       waiting.delete(tryStart);
       setActive(true);
     };
@@ -109,12 +123,16 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
       ready = true;
       tryStart();
     }, delay);
+    // Kiểm tra lại định kỳ: sheet vừa đóng thì spotlight đang chờ được hiện.
+    const poll = setInterval(tryStart, 800);
     return () => {
       clearTimeout(t);
+      clearInterval(poll);
       waiting.delete(tryStart);
       release(id);
     };
-  }, [id, delay]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, delay, paused]);
 
   useLayoutEffect(() => {
     if (!active || !step) return;
@@ -140,11 +158,23 @@ export function Tour({ id, steps, delay = 400 }: { id: string; steps: TourStep[]
     };
   }, [active, step]);
 
-  // Không thấy phần cần chỉ (vd. tính năng đang tắt) → nhường lượt cho spotlight khác.
+  // Không thấy phần cần chỉ (tính năng đang tắt, hoặc bị sheet che) → tạm dừng, nhường lượt; thấy lại thì xếp hàng hiện tiếp.
   const empty = active && !visible.length;
   useEffect(() => {
-    if (empty) release(id);
+    if (!empty) return;
+    setActive(false);
+    setRect(null);
+    release(id);
+    setPaused((n) => n + 1);
   }, [empty, id]);
+  // Đang hiện mà có sheet mở đè lên: kiểm tra lại để tạm dừng.
+  useEffect(() => {
+    if (!active) return;
+    const iv = setInterval(() => {
+      if (!anyShown(steps)) setPaused((n) => n + 1);
+    }, 500);
+    return () => clearInterval(iv);
+  }, [active, steps]);
   if (!active || !step || !rect) return null;
 
   const finish = () => {

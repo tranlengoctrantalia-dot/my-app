@@ -5,7 +5,8 @@
  * 🔴 không khớp (sao kê có mà app thiếu / app có mà sao kê không có).
  */
 import { fold } from '../ai/redact';
-import { cardSettings, installmentActive, installmentAmount, isSpending, live, periodOf, statement, stmtPeriodOf } from './calc';
+import { sameMerchant as dupSame } from './dedupe';
+import { cardSettings, installmentActive, installmentAmount, installmentPrincipal, isSpending, live, periodOf, statement, stmtPeriodOf } from './calc';
 import type { AppData, ISODate, Installment, PeriodKey, Transaction } from './types';
 
 /** Một dòng trên sao kê. amount: dương = chi, âm = hoàn tiền. */
@@ -107,6 +108,8 @@ export interface RecRow {
   inst?: Installment;
   /** 🟣 lệch số tiền với khoản đã ghi. */
   appAmount?: number;
+  /** 🟡 nghi trùng: các khoản đã khớp sao kê mà khoản này có thể là bản ghi trùng (đúng số tiền, gần ngày, cùng nơi chi). */
+  twins?: Transaction[];
 }
 
 export interface PeriodCheck {
@@ -124,16 +127,51 @@ export interface PeriodCheck {
 const lineKey = (period: PeriodKey, l: StatementLine) => `${period}|${l.date}|${l.amount}|${l.merchant}`;
 export const recKey = lineKey;
 
-/** Các số tiền trả góp có thể xuất hiện trên sao kê kỳ này: cả kỳ, từng hợp đồng (đã làm tròn như ngân hàng), phí chuyển đổi. */
-function instAmounts(data: AppData, cardId: string, period: PeriodKey): { inst: Installment; amount: number }[] {
-  const out: { inst: Installment; amount: number }[] = [];
+/**
+ * Các số tiền trả góp có thể xuất hiện trên sao kê kỳ này. Mỗi thành phần chỉ khớp MỘT dòng:
+ * `whole` = cả kỳ của khoản trả góp, `part` = từng hợp đồng (đã làm tròn như ngân hàng), `fee` = phí chuyển đổi.
+ * Ngân hàng ghi hoặc cả kỳ, hoặc từng hợp đồng: đã khớp cả kỳ thì không khớp hợp đồng nữa và ngược lại.
+ */
+export interface InstPart {
+  inst: Installment;
+  amount: number;
+  kind: 'whole' | 'part' | 'fee';
+}
+export function instAmounts(data: AppData, cardId: string, period: PeriodKey): InstPart[] {
+  const out: InstPart[] = [];
   for (const i of data.installments.filter((x) => x.accountId === cardId && installmentActive(x, period))) {
-    out.push({ inst: i, amount: installmentAmount(i, period) });
+    out.push({ inst: i, amount: installmentAmount(i, period), kind: 'whole' });
     const n = i.months ?? 0;
-    for (const p of i.parts ?? []) if (n) out.push({ inst: i, amount: period === i.firstPeriod ? p - Math.floor(p / n) * (n - 1) : Math.floor(p / n) });
-    if (period === i.firstPeriod && i.fee) out.push({ inst: i, amount: i.fee });
+    const fee = period === i.firstPeriod && i.fee ? i.fee : 0;
+    for (const p of i.parts ?? []) if (n) out.push({ inst: i, amount: period === i.firstPeriod ? p - Math.floor(p / n) * (n - 1) : Math.floor(p / n), kind: 'part' });
+    // Kỳ đầu có phí: ngân hàng có thể ghi gốc và phí thành 2 dòng.
+    if (fee && !(i.parts ?? []).length) out.push({ inst: i, amount: installmentPrincipal(i, period), kind: 'part' });
+    if (fee) out.push({ inst: i, amount: fee, kind: 'fee' });
   }
   return out;
+}
+
+/** Ghép dòng trả góp với thành phần trả góp, một-một. Trả về thành phần khớp cho từng dòng (theo thứ tự dòng). */
+export function matchInstLines(insts: InstPart[], lines: StatementLine[]): (InstPart | undefined)[] {
+  const used = new Set<number>();
+  const mode = new Map<string, 'whole' | 'part'>();
+  const free = (x: InstPart, k: number) => {
+    if (used.has(k)) return false;
+    const m = mode.get(x.inst.id);
+    // Cả kỳ đã gồm phí: dùng cả kỳ thì không dùng gốc / từng hợp đồng / phí nữa, và ngược lại.
+    return !m || m === (x.kind === 'whole' ? 'whole' : 'part');
+  };
+  // Ưu tiên khớp cả kỳ trước (ngân hàng thường ghi 1 dòng / khoản), rồi từng hợp đồng, rồi phí.
+  const order = (x: InstPart) => (x.kind === 'whole' ? 0 : x.kind === 'part' ? 1 : 2);
+  const idx = insts.map((_, k) => k).sort((a, b) => order(insts[a]) - order(insts[b]));
+  return lines.map((l) => {
+    const k = idx.find((j) => insts[j].amount === l.amount && free(insts[j], j));
+    if (k === undefined) return undefined;
+    const x = insts[k];
+    used.add(k);
+    mode.set(x.inst.id, x.kind === 'whole' ? 'whole' : 'part');
+    return x;
+  });
 }
 
 /**
@@ -171,16 +209,19 @@ export function checkPeriod(data: AppData, cardId: string, period: PeriodKey, li
   }
   for (const l of r.missing) rows.push({ status: 'missing', line: l });
   // Dòng trả góp: khớp số app tính (từng kỳ hoặc từng hợp đồng) là 🟢, còn lại 🟣.
-  const instUsed = new Set<string>();
-  for (const l of instLines) {
-    const hit = insts.find((x) => x.amount === l.amount && !instUsed.has(`${x.inst.id}|${x.amount}|${instLines.indexOf(l)}`));
-    if (hit) instUsed.add(`${hit.inst.id}|${hit.amount}|${instLines.indexOf(l)}`);
+  // Mỗi thành phần trả góp chỉ khớp một dòng: dòng thứ hai cùng số tiền là 🟣 (ngân hàng thu 2 lần, hoặc app thiếu 1 khoản).
+  const hits = matchInstLines(insts, instLines);
+  instLines.forEach((l, k) => {
+    const hit = hits[k];
     rows.push({ status: hit ? 'ok' : 'check', line: l, inst: hit?.inst ?? insts.find((x) => Math.abs(x.amount - l.amount) <= 2)?.inst });
-  }
+  });
   // App tính vào kỳ này mà sao kê không có. Cùng số tiền với một khoản đã khớp, gần ngày → nghi trùng.
   for (const t of live(data).filter((x) => x.accountId === cardId && isSpending(x) && inPeriod(x) && !usedTx.has(x.id))) {
-    const dup = rows.some((x) => x.tx && x.tx.id !== t.id && x.tx.amount === t.amount && days(x.tx.date, t.date) <= DAY_SLACK && sameMerchant(x.tx.merchant, t.merchant));
-    rows.push({ status: dup ? 'dup' : 'extra', tx: t });
+    // Chỉ lấy khoản đã khớp một dòng sao kê làm cặp: khác nơi chi (vd. Grab vs Shopee cùng 150k) thì không phải cặp.
+    const twins = rows
+      .filter((x) => x.tx && x.line && x.tx.id !== t.id && !t.distinctFrom?.includes(x.tx.id) && x.tx.amount === t.amount && days(x.tx.date, t.date) <= DAY_SLACK && (sameMerchant(x.tx.merchant, t.merchant) || dupSame(x.tx.merchant, t.merchant)))
+      .map((x) => x.tx!);
+    rows.push(twins.length ? { status: 'dup', tx: t, twins } : { status: 'extra', tx: t });
   }
   const app = statement(data, period, cardId).total;
   const confirmed = data.accounts.find((a) => a.id === cardId)?.confirmed?.[period];
@@ -221,3 +262,21 @@ export function missingTx(data: AppData, cardId: string, period: PeriodKey, line
   };
   return confirmLine(data, base, period, line);
 }
+
+/**
+ * Khoản dư trên sao kê (app có, ngân hàng không có) — Đợt 3d.4. Không xoá: đánh dấu để không tính, hoàn tác được.
+ * `cancelled` = đơn đã huỷ; `wrong` = ghi nhận nhầm (không có giao dịch này). Cả hai vẫn hiện gạch ngang trong Sổ chi.
+ */
+export function voidTx(tx: Transaction, reason: 'cancelled' | 'wrong'): Transaction {
+  const { hold: _h, cancelReason: _r, ...rest } = tx;
+  return reason === 'wrong' ? { ...rest, cancelled: true, cancelReason: 'wrong' } : { ...rest, cancelled: true };
+}
+
+/** Chờ xác minh: vẫn tính vào kỳ, vẫn là dòng chưa xử lý xong (không cho xác nhận số sao kê). */
+export function holdTx(tx: Transaction, on: boolean): Transaction {
+  const { hold: _h, ...rest } = tx;
+  return on ? { ...rest, hold: true } : rest;
+}
+
+/** Chỉ cho xác nhận số sao kê khi đã hết chênh lệch VÀ hết dòng chưa xử lý (gồm Chờ xác minh). */
+export const canConfirm = (r: PeriodCheck) => r.diff === 0 && r.open === 0;

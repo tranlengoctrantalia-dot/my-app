@@ -3,15 +3,16 @@
  * Không tự xoá / sửa: người dùng bấm từng dòng; mỗi bước ghi lại để Hoàn tác.
  */
 import { useRef, useState } from 'react';
-import { cardSettings, periodInfo, setInstallmentActual, shiftPeriod, todayISO } from '../domain/calc';
+import { cardSettings, installmentAmount, periodInfo, setInstallmentActual, shiftPeriod, todayISO } from '../domain/calc';
 import { resolveDup, keepBoth } from '../domain/dedupe';
 import { dm, money, uid } from '../domain/format';
-import { assignPeriod, checkPeriod, confirmLine, missingTx, recKey, type RecRow, type RecStatus } from '../domain/reconcile';
+import { assignPeriod, canConfirm, checkPeriod, confirmLine, holdTx, missingTx, recKey, voidTx, type RecRow, type RecStatus } from '../domain/reconcile';
 import { withAmount } from '../domain/split';
 import type { Account, Installment, PeriodKey, Transaction } from '../domain/types';
 import { useStore } from '../store';
 import { Icon } from './icons';
 import { readStatementLines } from './Reconcile';
+import { DupTx } from './DupSheet';
 import { Info, Sheet } from './ui';
 import { L } from '../labels';
 import { t } from '../i18n';
@@ -36,6 +37,8 @@ export function PeriodCheckSheet({ card, period, onClose }: { card: Account; per
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [steps, setSteps] = useState<Step[]>([]);
+  // Đang so cặp nghi trùng (id khoản nghi trùng): hiện đủ 2 khoản trước khi gộp.
+  const [cmp, setCmp] = useState<string | null>(null);
   const res = lines.length ? checkPeriod(data, card.id, period, lines) : undefined;
   // Số app lúc bắt đầu đối soát: lưu cùng thẻ ở bước xử lý đầu tiên, để "Đã xử lý" không chạy theo số hiện tại.
   const [opened] = useState(() => res?.app);
@@ -94,24 +97,20 @@ export function PeriodCheckSheet({ card, period, onClose }: { card: Account; per
       out.push({ label: C.next, run: () => commit([assignPeriod(data, tx, shiftPeriod(period, 1))]) });
       out.push({ label: C.prev, run: () => commit([assignPeriod(data, tx, shiftPeriod(period, -1))]) });
     }
-    if (r.status === 'dup' && tx) {
-      const twin = res?.rows.find((x) => x.tx && x.tx.id !== tx.id && x.line && x.tx.amount === tx.amount)?.tx;
-      if (twin) {
-        out.push({
-          label: C.merge,
-          run: () => {
-            const d = resolveDup(data, { a: twin, b: tx }, 'merge', today);
-            commit([d.keep, ...d.relink], [d.removeId]);
-          },
-        });
-        out.push({ label: C.both, run: () => commit(keepBoth(twin, tx)) });
-      }
+    // Gộp: mở bảng so 2 khoản (đúng khoản đã khớp sao kê, không lấy khoản khác cùng số tiền).
+    if (r.status === 'dup' && tx && r.twins?.length) out.push({ label: C.merge, run: () => setCmp(cmp === tx.id ? null : tx.id) });
+    // Khoản dư: không xoá. Đã huỷ / ghi nhầm → không tính nữa (vẫn hiện gạch ngang trong Sổ chi); chờ xác minh → vẫn tính, chưa xong.
+    if (r.status === 'extra' && tx) {
+      out.push({ label: C.cancelled, run: () => commit([voidTx(tx, 'cancelled')]) });
+      out.push({ label: C.wrong, run: () => commit([voidTx(tx, 'wrong')]) });
+      out.push({ label: tx.hold ? C.unhold : C.hold, run: () => commit([holdTx(tx, !tx.hold)]) });
     }
     if (r.status === 'check' && tx && line) {
       if (r.appAmount !== undefined) out.push({ label: t(C.fixTo, { amount: money(line.amount) }), run: () => commit([confirmLine(data, withAmount(tx, line.amount), period, line)]) });
       else out.push({ label: C.confirm, run: () => commit([confirmLine(data, tx, period, line)]) });
     }
-    if (r.status === 'check' && !tx && line && r.inst) {
+    // Số ngân hàng khác số app tính cho khoản trả góp: dùng số ngân hàng. Trùng số app (dòng thứ hai của cùng hợp đồng) thì không.
+    if (r.status === 'check' && !tx && line && r.inst && installmentAmount(r.inst, period) !== line.amount) {
       const inst = r.inst;
       out.push({ label: t(C.useBank, { amount: money(line.amount) }), run: () => commit([], [], { before: inst, after: setInstallmentActual(inst, period, line.amount, today) }) });
     }
@@ -172,7 +171,8 @@ export function PeriodCheckSheet({ card, period, onClose }: { card: Account; per
                 <Icon name="undo" size={18} /> {C.undo}
               </button>
             )}
-            {res.diff === 0 && acc.confirmed?.[period] !== res.bank && (
+            {res.diff === 0 && res.open > 0 && acc.confirmed?.[period] !== res.bank && <p className="hint warn">{t(C.saveBlocked, { n: res.open })}</p>}
+            {canConfirm(res) && acc.confirmed?.[period] !== res.bank && (
               <button
                 className="btn btn--primary btn--block"
                 onClick={() => dispatch({ type: 'upsertAccount', account: { ...acc, confirmed: { ...(acc.confirmed ?? {}), [period]: res.bank } } })}
@@ -207,6 +207,7 @@ export function PeriodCheckSheet({ card, period, onClose }: { card: Account; per
                               {r.inst && !r.tx ? ` · ${t(C.instLine, { name: r.inst.name, app: '' })}` : ''}
                               {r.appAmount !== undefined && r.line ? ` · ${t(L.reconcile.mismatchLine, { app: money(r.appAmount), bank: money(r.line.amount) })}` : ''}
                               {done ? ` · ${C.confirmed}` : ''}
+                              {r.tx?.hold ? ` · ${C.holding}` : ''}
                             </small>
                           </span>
                           <b className={amount < 0 ? 'pos' : ''}>{money(amount)}</b>
@@ -218,6 +219,41 @@ export function PeriodCheckSheet({ card, period, onClose }: { card: Account; per
                                 </button>
                               ))}
                             </span>
+                          )}
+                          {r.tx && cmp === r.tx.id && r.twins && (
+                            <div className="dup-pair card rec-cmp" data-dup-compare>
+                              {r.twins.length > 1 && <b>{C.pick}</b>}
+                              <DupTx tx={r.tx} label={C.thisTx} />
+                              {r.twins.map((tw) => (
+                                <div key={tw.id}>
+                                  <DupTx tx={tw} label={C.twinTx} />
+                                  <span className="rec-acts">
+                                    <button
+                                      className="chip"
+                                      onClick={() => {
+                                        const d = resolveDup(data, { a: tw, b: r.tx! }, 'merge', today);
+                                        commit([d.keep, ...d.relink], [d.removeId]);
+                                        setCmp(null);
+                                      }}
+                                    >
+                                      {C.mergeThis}
+                                    </button>
+                                    <button
+                                      className="chip"
+                                      onClick={() => {
+                                        commit(keepBoth(tw, r.tx!));
+                                        setCmp(null);
+                                      }}
+                                    >
+                                      {C.both}
+                                    </button>
+                                  </span>
+                                </div>
+                              ))}
+                              <button className="link" onClick={() => setCmp(null)}>
+                                {C.cancel}
+                              </button>
+                            </div>
                           )}
                         </li>
                       );

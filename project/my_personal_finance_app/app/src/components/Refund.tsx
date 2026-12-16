@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { cardSettings, periodInfo, periodOf, shiftPeriod, todayISO } from '../domain/calc';
 import { dm, money } from '../domain/format';
-import { dropRefund, editArrived, setRefundExpect, refundArrived, refundCame, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
+import { dropRefund, editArrived, refundLanding, refundLate, setRefundExpect, refundArrived, refundCame, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
 import type { Transaction } from '../domain/types';
 import { useStore } from '../store';
 import { Info, MoneyInput, Sheet } from './ui';
@@ -33,12 +33,17 @@ export function RefundSheet({ tx, onClose }: { tx: Transaction; onClose: () => v
   const own = periodOf(date, cs.cutoffDay);
   const prev = shiftPeriod(own, -1);
   const status = tx.refund?.status;
+  // Đợt 3d.4: hoàn về ví hay trừ vào kỳ thẻ nào.
+  const land = status === 'pending' ? refundLanding(data, tx, today) : undefined;
+  const landing = !land ? '' : land.to === 'wallet' ? F.toWallet : t(land.current ? F.toCardNow : F.toCard, { date: dm(land.due) });
 
   return (
     <Sheet title={t(F.title, { name: tx.merchant })} onClose={onClose} info={F.info}>
       <div className="form">
         {status && <p className={`refund-status refund-status--${status}`}>{status === 'pending' ? t(F.pendingSince, { date: dm(tx.refund!.date) }) : F.failed}
-          {status === 'pending' && tx.refund?.expect ? ` · ${t(F.expectLine, { date: dm(tx.refund.expect) })}` : ''}</p>}
+          {status === 'pending' && tx.refund?.expect ? ` · ${t(F.expectLine, { date: dm(tx.refund.expect) })}` : ''}
+          {status === 'pending' && refundLate(tx, today) ? ` · ${F.lateLine}` : ''}
+          {status === 'pending' && landing ? ` · ${landing}` : ''}</p>}
         {!arrived && refundState(data, tx) === 'partial' && (
           <p className="refund-status refund-status--pending">
             <span className="tag tag--warn">{F.tagPartial}</span> {t(F.partialLine, { came: money(refundCame(data, tx)), left: money(tx.refund!.amount) })}

@@ -5,6 +5,7 @@
 import { findDuplicates, fromStatement, keepBoth, resolveDup, undoDup, type DupChoice, type DupPair } from '../domain/dedupe';
 import { todayISO } from '../domain/calc';
 import { dm, money } from '../domain/format';
+import { personName, splitsOf } from '../domain/split';
 import type { Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
 import { Sheet } from './ui';
@@ -13,13 +14,30 @@ import { t } from '../i18n';
 
 const D = L.dup;
 
-/** Nguồn ghi: email, sao kê, nhập tay (giúp chọn giữ khoản nào). */
-const srcLabel = (t: Transaction) =>
-  !t.source ? D.srcManual : t.source.startsWith('gmail:') ? D.srcGmail : fromStatement(t) ? D.srcStatement : D.srcOther;
+/** Nguồn ghi (Đợt 3d.4): Gmail, AI đọc sao kê, đọc trên máy, thêm khi đối soát, nhập tay… kèm lúc nhập nếu biết. */
+export function srcLabel(tx: Transaction): string {
+  const s = tx.source;
+  if (!s) return D.srcManual;
+  if (s.startsWith('gmail:')) return D.srcGmail;
+  if (s.startsWith('statement:')) return D.srcCheck;
+  if (s.startsWith('recurring:')) return D.srcRecurring;
+  if (s.startsWith('shared:')) return D.srcShared;
+  if (s.startsWith('cardpay:')) return D.srcCardpay;
+  const file = s.match(/^([a-z]+):file(?::(.+))?$/);
+  if (file) {
+    const name = file[1] === 'ai' ? D.srcAi : file[1] === 'local' ? D.srcLocal : D.srcStatement;
+    const at = file[2] ? new Date(parseInt(file[2], 36)) : undefined;
+    const when = at && !isNaN(+at) ? `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
+    return when ? `${name} · ${t(D.srcAt, { date: when })}` : name;
+  }
+  return fromStatement(tx) ? D.srcStatement : D.srcOther;
+}
 
-/** Một dòng giao dịch trong cặp: tên, ngày, nguồn tiền, số tiền. */
+/** Một khoản trong cặp nghi trùng: nơi chi, ngày, nguồn tiền, nguồn nhập, danh mục, công nợ, số tiền. */
 export function DupTx({ tx, label }: { tx: Transaction; label: string }) {
-  const { account } = useLookups();
+  const { data } = useStore();
+  const { account, category } = useLookups();
+  const debt = splitsOf(tx).filter((x) => x.amount - x.paid > 0);
   return (
     <div className="dup-tx">
       <small className="muted">{label}</small>
@@ -28,7 +46,11 @@ export function DupTx({ tx, label }: { tx: Transaction; label: string }) {
         <small>
           {dm(tx.date)}
           {tx.postedDate && tx.postedDate !== tx.date ? ` → ${dm(tx.postedDate)}` : ''} · {account(tx.accountId)?.name ?? ''}
-          {tx.ref ? ` · ${tx.ref}` : ''} · {srcLabel(tx)}
+          {tx.ref ? ` · ${tx.ref}` : ''}
+        </small>
+        <small>
+          <span className="tag">{srcLabel(tx)}</span> {category(tx.categoryId)?.name ?? ''}
+          {debt.length > 0 && ` · ${t(D.debt, { who: debt.map((x) => `${personName(data.settings, x.person)} ${money(x.amount - x.paid)}`).join(', ') })}`}
         </small>
       </span>
       <b className={tx.amount < 0 ? 'pos' : ''}>{money(tx.amount)}</b>

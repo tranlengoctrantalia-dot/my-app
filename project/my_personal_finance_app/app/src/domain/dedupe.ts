@@ -47,13 +47,38 @@ const gap = (a: Transaction, b: Transaction) => Math.min(...[a.date, a.postedDat
 
 export type DupLevel = 'strong' | 'possible';
 
-/** Khoản đọc từ file / ảnh sao kê ngân hàng (không phải email, nhập tay). */
-export const fromStatement = (t: Transaction) => !!t.source && (t.source.endsWith(':file') || t.source.startsWith('statement:'));
+/** Khoản đọc từ file / ảnh sao kê ngân hàng (không phải email, nhập tay). Nguồn: `ai:file`, `local:file`, `ai:file:<lần nhập>`, `statement:…`. */
+export const fromStatement = (t: Transaction) => !!t.source && (/^[a-z]+:file(:|$)/.test(t.source) || t.source.startsWith('statement:'));
+
+/** Mã lần nhập file (Đợt 3d.4): thời điểm nhập, base36. */
+export const importBatch = () => Date.now().toString(36);
+
+/**
+ * Hai khoản đọc từ CÙNG một lần nhập sao kê (cùng file / cùng bộ ảnh) không. Khác lần nhập → có thể là cùng giao dịch
+ * nhập lại (PDF rồi ảnh của cùng sao kê) nên vẫn xét trùng như thường.
+ * - Có mã lần nhập: so mã.
+ * - Bản cũ chưa có mã (`ai:file`): id mang đuôi thời điểm tạo (4 ký tự base36); cùng lần nhập tạo trong vài giây.
+ * - Dòng thêm từ Kiểm tra chênh lệch (`statement:`): cùng bộ dòng sao kê của kỳ đó.
+ */
+export function sameImport(a: Transaction, b: Transaction): boolean {
+  if (!fromStatement(a) || !fromStatement(b)) return false;
+  const batch = (t: Transaction) => t.source!.match(/:file:(.+)$/)?.[1];
+  const ba = batch(a);
+  const bb = batch(b);
+  if (ba || bb) return ba === bb;
+  const sa = a.source!.startsWith('statement:');
+  const sb = b.source!.startsWith('statement:');
+  if (sa || sb) return sa && sb && a.statementPeriod === b.statementPeriod && a.accountId === b.accountId;
+  const tail = (t: Transaction) => parseInt(t.id.slice(-4), 36);
+  if (a.id.length < 8 || b.id.length < 8) return false;
+  const d = Math.abs(tail(a) - tail(b));
+  return Number.isFinite(d) && Math.min(d, 36 ** 4 - d) <= 5000;
+}
 
 /**
  * Hai bản ghi có thể là cùng một giao dịch không.
  * - Cùng mã giao dịch ngân hàng → chắc chắn; khác mã → không trùng.
- * - Hai dòng cùng lấy từ sao kê → hai giao dịch thật (ngân hàng không ghi trùng).
+ * - Hai dòng cùng một lần nhập sao kê → hai giao dịch thật (ngân hàng không ghi trùng); khác lần nhập vẫn xét.
  * - Còn lại: cùng nguồn tiền, cùng loại, cùng số tiền, cách nhau ≤ 3 ngày, tên giống nhau sau chuẩn hoá.
  * - Người dùng đã bấm "Giữ cả hai", hoặc hai khoản đã khớp với hai dòng sao kê khác nhau → không trùng.
  */
@@ -64,8 +89,9 @@ export function dupLevel(data: AppData, a: Transaction, b: Transaction): DupLeve
   if (a.accountId !== b.accountId || (a.toAccountId ?? '') !== (b.toAccountId ?? '')) return undefined;
   if (txClass(data, a) !== txClass(data, b) || a.amount !== b.amount) return undefined;
   if (a.ref && b.ref) return a.ref === b.ref ? 'strong' : undefined;
-  // Hai dòng cùng đọc từ sao kê ngân hàng: ngân hàng không ghi một giao dịch hai lần → hai giao dịch thật.
-  if (fromStatement(a) && fromStatement(b)) return undefined;
+  // Hai dòng của CÙNG một lần nhập sao kê: ngân hàng không ghi một giao dịch hai lần → hai giao dịch thật.
+  // Hai lần nhập khác nhau (PDF rồi ảnh, nhập lại file) thì vẫn có thể trùng.
+  if (sameImport(a, b)) return undefined;
   if (gap(a, b) > DUP_DAYS) return undefined;
   const cls = txClass(data, a);
   if (!sameMerchant(a.merchant, b.merchant, cls === 'buy' || cls === 'refund')) return undefined;

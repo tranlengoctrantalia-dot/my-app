@@ -1,0 +1,16 @@
+import type { Transaction } from './types';
+
+/**
+ * Sửa khoản đã có: giữ các thông tin form không hiện (Đợt 3d.4) — hoàn tiền, mã GD, ngày hạch toán, lịch sử gộp,
+ * "Giữ cả hai", chờ xác minh. Kỳ sao kê / đã khớp dòng sao kê chỉ giữ khi số tiền và nguồn tiền không đổi.
+ */
+export function keptFields(tx: Transaction | undefined, cancelled: boolean, amount: number, accountId: string): Partial<Transaction> {
+  if (!tx) return {};
+  const { refund, refundOf, refundPeriod, ref, postedDate, distinctFrom, mergeLog, hold, cancelReason, statementPeriod, reconciled } = tx;
+  const same = tx.amount === amount && tx.accountId === accountId;
+  const out: Partial<Transaction> = { refund, refundOf, refundPeriod, ref, postedDate, distinctFrom, mergeLog, hold };
+  if (cancelled && cancelReason) out.cancelReason = cancelReason;
+  if (same) Object.assign(out, { statementPeriod, reconciled });
+  for (const k of Object.keys(out) as (keyof Transaction)[]) if (out[k] === undefined) delete out[k];
+  return out;
+}

@@ -4,6 +4,7 @@ import { extractLocally } from '../ai/local';
 import { PdfSkipped, readPdf } from '../ai/pdf';
 import { getApiKey } from '../ai/key';
 import { todayISO } from '../domain/calc';
+import { importBatch } from '../domain/dedupe';
 import { aiSuggest } from '../ai/match';
 import { anchorOn, balanceCheck, matchRows, planImport, withImport, type Match, type Suggest } from '../domain/match';
 import { dm, money, uid } from '../domain/format';
@@ -82,7 +83,7 @@ export function ImportSheet({ onClose, onOpenSettings }: { onClose: () => void; 
   const [aiBusy, setAiBusy] = useState(false);
   const [reanchor, setReanchor] = useState(false);
 
-  function build(x: Extracted, src?: string): Row {
+  function build(x: Extracted, src?: string, batch = importBatch()): Row {
     const sign = x.type === 'refund' ? -1 : 1;
     const tx: Transaction = {
       id: uid(),
@@ -94,7 +95,8 @@ export function ImportSheet({ onClose, onOpenSettings }: { onClose: () => void; 
       accountId: x.accountId,
       reimbursed: 0,
       kind: x.type === 'income' ? 'income' : undefined,
-      source: x.sourceRef ? `gmail:${x.sourceRef}` : src ?? `${mode}:file`,
+      // Mã lần nhập: hai dòng cùng lần nhập là hai giao dịch thật; nhập lại sao kê (PDF / ảnh) lần khác thì vẫn xét trùng.
+      source: x.sourceRef ? `gmail:${x.sourceRef}` : src ?? `${mode}:file:${batch}`,
     };
     const odd = x.amount >= ODD_AMOUNT;
     return { key: tx.id, tx, dup: false, odd, checked: !odd, stmtAccount: x.accountId, anchorOf: x.accountId, effect: x.type === 'expense' ? -x.amount : x.amount, balance: x.balance };
@@ -113,7 +115,8 @@ export function ImportSheet({ onClose, onOpenSettings }: { onClose: () => void; 
   }
 
   function show(list: Extracted[], src?: string) {
-    const built = rematch(list.map((x) => build(x, src)));
+    const batch = importBatch();
+    const built = rematch(list.map((x) => build(x, src, batch)));
     setRows(built);
     // Bước 2: AI đoán các dòng còn mơ hồ (tiền vào chưa rõ ai trả, tiền chuyển cho người).
     const PERSON = /^[A-ZĐÀ-Ỹ][A-ZĐÀ-Ỹ ]+$|^[A-ZĐ][a-zà-ỹ]+( [A-ZĐ][a-zà-ỹ]+)+$/u;

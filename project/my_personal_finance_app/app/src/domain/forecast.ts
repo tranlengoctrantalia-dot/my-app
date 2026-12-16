@@ -195,33 +195,79 @@ export const assumedFixed = (fc: Forecast) => {
 export type LeverKey = 'salary' | 'owed' | 'refund' | 'saving';
 export interface Lever {
   key: LeverKey;
+  /** Số tiền thử (≤ `max`). */
   amount: number;
+  /** Ngày tiền về (thử). */
   date: ISODate;
+  /** Tối đa: toàn bộ số đang chờ. */
+  max?: number;
+  /** Hoàn tiền: về ví (cộng tiền ngày đó) hay trừ vào thẻ `cardId` (giảm số phải trả kỳ chứa ngày đó, tính ở hạn kỳ). */
+  to?: 'wallet' | 'card';
+  cardId?: string;
+  /** Tiền ứng hộ: từng người về theo ngày hẹn riêng (chưa hẹn: hạn thẻ của khoản đó / cuối tháng). Đổi ngày / số tiền thì bỏ. */
+  parts?: { amount: number; date: ISODate }[];
 }
+
+/** Ngày hẹn / dự kiến muộn nhất còn chưa qua; không có thì hôm nay (người dùng đổi được). */
+const latest = (dates: (ISODate | undefined)[], today: ISODate) => dates.filter((d): d is ISODate => !!d && d >= today).sort().pop() ?? today;
 
 /**
  * Các phương án cân đối có thể mô phỏng (không ghi giao dịch): lương chưa xác nhận về, người khác trả nợ,
  * hoàn tiền về, tạm dời để dành tháng này. Kết luận chính KHÔNG cộng các khoản này.
+ * Đợt 3d.4: không giả định mọi khoản về hôm nay — mặc định theo ngày hẹn / ngày dự kiến (chưa có thì hôm nay),
+ * hoàn tiền của khoản quẹt thẻ mặc định trừ vào thẻ đó.
  */
 export function balanceLevers(data: AppData, today: ISODate): Lever[] {
   const out: Lever[] = [];
   const sal = salaryState(data, today);
-  if ((sal.status === 'unconfirmed' || sal.status === 'pendingUnknown') && sal.rest > 0) out.push({ key: 'salary', amount: sal.rest, date: sal.date > today ? sal.date : today });
-  const owed = sum(owedIncoming(data, today).map((x) => x.amount));
-  if (owed > 0) out.push({ key: 'owed', amount: owed, date: today });
-  const refund = sum(data.transactions.filter((x) => !x.cancelled && x.refund?.status === 'pending').map((x) => x.refund?.amount ?? 0));
-  if (refund > 0) out.push({ key: 'refund', amount: refund, date: today });
+  if ((sal.status === 'unconfirmed' || sal.status === 'pendingUnknown') && sal.rest > 0)
+    out.push({ key: 'salary', amount: sal.rest, max: sal.rest, date: sal.date > today ? sal.date : today });
+  const owedList = owedIncoming(data, today);
+  const owed = sum(owedList.map((x) => x.amount));
+  if (owed > 0)
+    out.push({
+      key: 'owed',
+      amount: owed,
+      max: owed,
+      date: latest(owedList.map((x) => x.date), today),
+      parts: owedList.map((x) => ({ amount: x.amount, date: x.date < today ? today : x.date })),
+    });
+  const pend = data.transactions.filter((x) => !x.cancelled && x.refund?.status === 'pending');
+  const refund = sum(pend.map((x) => x.refund?.amount ?? 0));
+  if (refund > 0) {
+    const cards = [...new Set(pend.map((x) => x.accountId))].filter((id) => data.accounts.find((a) => a.id === id)?.kind === 'credit');
+    const allCard = cards.length > 0 && pend.every((x) => cards.includes(x.accountId));
+    out.push({
+      key: 'refund',
+      amount: refund,
+      max: refund,
+      date: latest(pend.map((x) => x.refund?.expect), today),
+      to: allCard ? 'card' : 'wallet',
+      ...(cards[0] ? { cardId: cards[0] } : {}),
+    });
+  }
   const saving = cashflow(data, today).saving;
-  if (saving > 0) out.push({ key: 'saving', amount: saving, date: today });
+  if (saving > 0) out.push({ key: 'saving', amount: saving, max: saving, date: today });
   return out;
 }
 
-/** Dự báo khi giả định các phương án đã chọn xảy ra. */
+/** Ngày tiền của phương án thật sự tác động: hoàn về thẻ → hạn của kỳ thẻ chứa ngày hoàn (giảm số phải trả kỳ đó). */
+export function leverDate(data: AppData, l: Lever): ISODate {
+  if (l.key !== 'refund' || l.to !== 'card' || !l.cardId) return l.date;
+  const cs = cardSettings(data, l.cardId);
+  return periodInfo(periodOf(l.date, cs.cutoffDay), cs).due;
+}
+
+/** Dự báo khi giả định các phương án đã chọn xảy ra (đúng ngày, đúng số tiền, đúng nơi nhận). */
 export function simulate(data: AppData, today: ISODate, until: PeriodKey, levers: Lever[]): Forecast {
   const month = monthOf(today);
   const extra: ForecastFlow[] = levers
-    .filter((l) => l.key !== 'saving')
-    .map((l) => ({ date: l.date, kind: l.key === 'salary' ? 'salary' : l.key, label: '', amount: l.amount, out: false, month: monthOf(l.date), expected: true }));
+    .filter((l) => l.key !== 'saving' && l.amount > 0)
+    .flatMap((l) => (l.parts?.length ? l.parts.map((p) => ({ ...l, ...p, parts: undefined })) : [l]))
+    .map((l) => {
+      const date = leverDate(data, l) < today ? today : leverDate(data, l);
+      return { date, kind: l.key === 'salary' ? 'salary' : l.key, label: '', amount: l.amount, out: false, month: monthOf(date), expected: true };
+    });
   const skipSaving = levers.some((l) => l.key === 'saving');
   return forecast(data, today, until, { extra, drop: skipSaving ? (f) => f.kind === 'saving' && f.month === month : undefined });
 }

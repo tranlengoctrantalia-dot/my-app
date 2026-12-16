@@ -5,6 +5,7 @@ import { cardSettings, installmentPayment, INSTALLMENT_TERMS, periodOf, shiftPer
 import { dayLabel, dm, money, periodLabel, uid } from '../domain/format';
 import type { Transaction, TxSplit } from '../domain/types';
 import { BUILTIN, CUSTOM, customRatios, findPreset, inferSplit, peopleOf, personName, presetLabel, received, setPaid, splitByRatio, splitsOf } from '../domain/split';
+import { keptFields } from '../domain/txkeep';
 import { useStore } from '../store';
 import { Info, MoneyInput, Sheet } from './ui';
 import { Art, Icon, catColor, catIcon } from './icons';
@@ -399,6 +400,8 @@ export function TxForm({
       // Sửa khoản đã chuyển trả góp: vẫn giữ là trả góp.
       installmentId: tx?.installmentId,
       cancelled: tx && cancelled ? true : undefined,
+      // Bản mới nhất trong sổ (phần Hoàn tiền trong form ghi thẳng vào sổ).
+      ...keptFields(tx && (data.transactions.find((x) => x.id === tx.id) ?? tx), cancelled, sign * amount, accountId),
     };
     if (inst) return saveInstallment(next);
     if (!dupOk(next)) return;

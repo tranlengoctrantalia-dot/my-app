@@ -115,6 +115,10 @@ export interface Transaction {
   id: string;
   /** Đơn đã huỷ: vẫn hiện trong Sổ chi (gạch ngang) nhưng không tính vào đâu cả. */
   cancelled?: boolean;
+  /** Đối soát (Đợt 3d.4): bỏ khỏi sổ vì ghi nhận nhầm (khác với đơn đã huỷ). Chỉ đi kèm `cancelled`. */
+  cancelReason?: 'wrong';
+  /** Đối soát (Đợt 3d.4): khoản dư trên sao kê, người dùng đang chờ xác minh (vẫn tính, chưa xử lý xong). */
+  hold?: boolean;
   date: ISODate;
   merchant: string;
   /** Tổng tiền giao dịch; âm nếu là hoàn tiền. */

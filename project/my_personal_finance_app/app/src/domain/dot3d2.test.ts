@@ -169,9 +169,10 @@ describe('P1 Tiền để riêng và loại thiếu tiền', () => {
 
   it('dự kiến thiếu vào hạn thẻ, đủ bù bằng thu hồi → thiếu tạm', () => {
     // Số dư ngân hàng sau 2 lần trả thẻ (4.000.000) còn 3.000.000; kỳ hạn 25/12 phải trả 3.500.000.
-    const d0 = base(7_000_000);
+    // Khoản chờ hoàn trả bằng tài khoản (hoàn về tài khoản). Hoàn về thẻ trừ vào kỳ sau → không bù được (Đợt 3d.4, xem dot3d4).
+    const d0 = base(8_000_000);
     const d = setCard(d0, confirmHistory(card(d0), '2026-11', ['p10', 'p11'], TODAY));
-    const pending = requestRefund(swipe('r', '2026-12-10', 1_000_000), 1_000_000, '2026-12-10');
+    const pending = requestRefund(swipe('r', '2026-12-10', 1_000_000, { accountId: 'bank' }), 1_000_000, '2026-12-10');
     d.transactions = [...d.transactions, pending];
     // Chưa rõ ngày hoàn → không gọi là thiếu tạm (Đợt 3d.3).
     expect(shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d)!.cover).toBe('undated');

@@ -5366,10 +5366,48 @@ body:has(.pick-bar) .bot {
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
-.fc-sim__date input {
+.fc-sim__date > input,
+.fc-sim__date > select {
   width: auto;
   min-width: 0;
+  max-width: 58%;
   padding: 6px 8px;
+}
+.fc-sim__opts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.fc-sim__levers {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.fc-sim__opts .fc-sim__date > span {
+  flex: 1;
+  min-width: 0;
+}
+.fc-sim__opts .fc-sim__date > input,
+.fc-sim__opts .fc-sim__date > select,
+.fc-sim__opts .money-input {
+  flex: 0 1 52%;
+  max-width: 52%;
+  min-width: 0;
+}
+.fc-sim__opts .money-input {
+  padding: 6px 10px;
+}
+.fc-sim__opts .money-input input {
+  font-size: 15px;
+}
+/* Đợt 3d.4: so 2 khoản trước khi gộp trong Kiểm tra chênh lệch. */
+.rec-cmp {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.dup-tx .tag {
+  margin-right: 4px;
 }
 .module-list {
   display: grid;

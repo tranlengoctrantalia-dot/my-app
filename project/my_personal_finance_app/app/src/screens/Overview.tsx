@@ -740,7 +740,26 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
           {short.cover === 'undated' && (
             <span className="tag tag--warn">
               {S.shortUndated}
-              <Info>{tr(S.shortUndatedInfo, { amount: money(aside.owed + aside.refund), date: dm(short.date) })}</Info>
+              <Info>{tr(S.shortUndatedInfo, { amount: money(short.possible), date: dm(short.date) })}</Info>
+            </span>
+          )}
+          {short.cover === 'late' && (
+            <span className="tag tag--neg">
+              {S.shortLate}
+              <Info>{tr(S.shortLateInfo, { amount: money(short.lateRefund + short.lateOwed) })}</Info>
+            </span>
+          )}
+          {short.cover === 'after' && (
+            <span className="tag tag--neg">
+              {S.shortAfter}
+              <Info>
+                {tr(S.shortAfterInfo, {
+                  owed: money(short.afterOwed),
+                  from: short.afterDate ? dm(short.afterDate) : '—',
+                  refund: money(short.afterRefund),
+                  date: dm(short.date),
+                })}
+              </Info>
             </span>
           )}
           {short.cover === 'none' && (
@@ -769,7 +788,17 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
           <dl className="ledger eom eom--if">
             {row(S.fund, aside.fund, 1)}
             {row(S.owed, aside.owed, 1)}
-            {row(S.refund, aside.refund, 1)}
+            {row(
+              S.refund,
+              aside.refund,
+              1,
+              [
+                short?.lateRefund ? tr(S.refundLate, { amount: money(short.lateRefund) }) : '',
+                short?.afterRefund ? tr(S.refundAfter, { amount: money(short.afterRefund) }) : '',
+              ]
+                .filter(Boolean)
+                .join(' ') || undefined,
+            )}
             {aside.owed + aside.refund > 0 && (
               <div className="eom__row eom__row--total">
                 <dt>{S.ifBack}</dt>

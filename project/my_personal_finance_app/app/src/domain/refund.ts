@@ -4,6 +4,7 @@
  *   Đã về     → thành một khoản hoàn (số âm) vào đúng thẻ / ví nhận; thẻ thì chọn được trừ vào kỳ nào.
  *   Không về  → giữ cờ "không về" để nhắc người dùng xử lý.
  */
+import { cardSettings, periodInfo, periodOf } from './calc';
 import { uid } from './format';
 import type { AppData, ISODate, PeriodKey, Transaction } from './types';
 
@@ -84,3 +85,38 @@ export const refundPending = (data: AppData) =>
 
 /** Các khoản đang chờ hoàn / hoàn không về (khoản chi còn hiệu lực). */
 export const refundsOpen = (data: AppData) => data.transactions.filter((t) => t.refund && !t.cancelled).sort((a, b) => a.refund!.date.localeCompare(b.refund!.date));
+
+/* ---------- Đợt 3d.4: hoàn tiền về đâu, quá ngày dự kiến, có bù kịp ngày thiếu không ---------- */
+
+/** Hoàn về ví / tài khoản (cộng tiền), hay về thẻ (trừ vào kỳ sao kê `period`: kỳ đang chạy hay kỳ sau). */
+export type RefundLanding = { to: 'wallet' } | { to: 'card'; period: PeriodKey; due: ISODate; current: boolean };
+
+/** Khoản hoàn đang chờ đã quá ngày dự kiến mà chưa về. */
+export const refundLate = (tx: Transaction, today: ISODate) => tx.refund?.status === 'pending' && !!tx.refund.expect && tx.refund.expect < today;
+
+/**
+ * Hoàn về đâu: khoản chi bằng thẻ thì ngân hàng hoàn về thẻ, trừ vào kỳ chứa ngày hoàn (người dùng chọn kỳ thì theo kỳ đó);
+ * chưa có ngày dự kiến / đã quá ngày thì tính từ hôm nay. Khoản chi bằng ví / tài khoản thì hoàn về đó.
+ */
+export function refundLanding(data: AppData, tx: Transaction, today: ISODate): RefundLanding {
+  const acc = data.accounts.find((a) => a.id === tx.accountId);
+  if (acc?.kind !== 'credit') return { to: 'wallet' };
+  const cs = cardSettings(data, acc.id);
+  const at = tx.refund?.expect && tx.refund.expect > today ? tx.refund.expect : today;
+  const period = tx.refundPeriod ?? periodOf(at, cs.cutoffDay);
+  return { to: 'card', period, due: periodInfo(period, cs).due, current: period === periodOf(today, cs.cutoffDay) };
+}
+
+/**
+ * Một khoản chờ hoàn bù được phần thiếu ở ngày `date` không:
+ * `timed` = chắc về trước ngày đó (về ví có ngày dự kiến ≤ ngày thiếu; về thẻ trừ vào kỳ đến hạn ≤ ngày thiếu, có ngày dự kiến);
+ * `undated` = chưa rõ ngày (có thể kịp); `after` = về sau ngày thiếu (vd. trừ vào kỳ thẻ sau) → không bù được;
+ * `late` = quá ngày dự kiến mà chưa về → không coi là nguồn bù chắc chắn.
+ */
+export function refundCover(data: AppData, tx: Transaction, today: ISODate, date: ISODate): 'timed' | 'undated' | 'after' | 'late' {
+  if (refundLate(tx, today)) return 'late';
+  const land = refundLanding(data, tx, today);
+  if (land.to === 'card' && land.due > date) return 'after';
+  if (!tx.refund?.expect) return 'undated';
+  return tx.refund.expect <= date ? 'timed' : 'after';
+}

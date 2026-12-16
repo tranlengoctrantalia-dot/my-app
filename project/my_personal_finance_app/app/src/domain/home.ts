@@ -5,7 +5,7 @@
 import { owedIncoming } from './advice';
 import { salaryState, sum } from './calc';
 import { goalSaved } from './goals';
-import { refundPending } from './refund';
+import { refundCover, refundPending } from './refund';
 import type { Cashflow, Flow, Shortage } from './cashflow';
 import type { CardReserve } from './reserve';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
@@ -61,26 +61,48 @@ export function moneyAside(data: AppData, today: ISODate): Aside {
 }
 
 /**
- * Loại thiếu tiền khoản bắt buộc (Đợt 3d.3):
+ * Loại thiếu tiền khoản bắt buộc (Đợt 3d.3, sửa 3d.4):
  * - `kind`: `now` = thiếu ngay hôm nay, `later` = dự kiến thiếu vào `date`.
- * - `cover`: `timed` = tiền ứng hộ đã hẹn ngày + hoàn tiền có ngày dự kiến, về TRƯỚC ngày thiếu, đủ bù → "Thiếu tạm do chờ thu hồi";
- *   `undated` = thu hồi hết thì đủ nhưng chưa rõ ngày / về sau ngày thiếu → cảnh báo; `none` = vẫn thiếu dù thu hồi toàn bộ.
- * - `timedIn`: số chắc về trước ngày thiếu.
+ * - `cover`: `timed` = tiền ứng hộ đã hẹn ngày + hoàn tiền chắc về trước ngày thiếu, đủ bù → "Thiếu tạm do chờ thu hồi";
+ *   `undated` = thu hồi được thì đủ nhưng chưa rõ ngày → cảnh báo; `late` = chỉ đủ nếu tính cả khoản quá hẹn / hoàn quá ngày dự kiến;
+ *   `after` = thu hồi đủ nhưng hẹn về SAU ngày thiếu (vd. hẹn trả tháng sau, hoàn trừ vào kỳ thẻ sau) → ngày đó vẫn thiếu;
+ *   `none` = vẫn thiếu dù thu hồi toàn bộ.
+ * - Hoàn tiền: quá ngày dự kiến (`late`) hoặc về sau ngày thiếu (vd. trừ vào kỳ thẻ sau, `after`) KHÔNG tính là nguồn bù.
+ * - `timedIn`: số chắc về trước ngày thiếu; `lateRefund`: tiền hoàn quá ngày dự kiến; `afterRefund`: tiền hoàn về sau ngày thiếu.
  */
 export function shortKind(
   sp: Cashflow,
   aside: Aside,
   data?: AppData,
-): { kind: 'now' | 'later'; date: ISODate; amount: number; cover: 'timed' | 'undated' | 'none'; timedIn: number; temporary: boolean } | undefined {
+):
+  | { kind: 'now' | 'later'; date: ISODate; amount: number; cover: 'timed' | 'undated' | 'late' | 'after' | 'none'; timedIn: number; possible: number; lateRefund: number; lateOwed: number; afterRefund: number; afterOwed: number; afterDate?: ISODate; temporary: boolean }
+  | undefined {
   const s = sp.shortage;
   if (!s) return undefined;
-  const timedIn = data
-    ? sum(owedIncoming(data, sp.today).filter((x) => x.promised && !x.late && x.date <= s.date).map((x) => x.amount)) +
-      sum(data.transactions.filter((t) => !t.cancelled && t.refund?.status === 'pending' && t.refund.expect && t.refund.expect <= s.date).map((t) => t.refund!.amount))
-    : 0;
-  const cover = timedIn >= s.amount ? 'timed' : aside.owed + aside.refund >= s.amount ? 'undated' : 'none';
+  const owed = data ? owedIncoming(data, sp.today) : [];
+  const owedSum = (f: (x: (typeof owed)[number]) => boolean) => sum(owed.filter(f).map((x) => x.amount));
+  // Tiền ứng hộ: đã hẹn trước ngày thiếu = chắc; chưa hẹn = chưa rõ; hẹn đã qua mà chưa trả = quá hẹn; hẹn sau ngày thiếu = về sau.
+  const owedTimed = owedSum((x) => x.promised && !x.late && x.date <= s.date);
+  const owedUndated = data ? owedSum((x) => !x.promised) : aside.owed;
+  const owedLate = owedSum((x) => x.late);
+  const owedAfter = owedSum((x) => x.promised && !x.late && x.date > s.date);
+  const refunds = data ? data.transactions.filter((t) => !t.cancelled && t.refund?.status === 'pending') : [];
+  const by = (k: ReturnType<typeof refundCover>) => sum(refunds.filter((t) => refundCover(data!, t, sp.today, s.date) === k).map((t) => t.refund!.amount));
+  const refundTimed = data ? by('timed') : 0;
+  const refundUndated = data ? by('undated') : aside.refund;
+  const lateRefund = data ? by('late') : 0;
+  const afterRefund = data ? by('after') : 0;
+  const timedIn = owedTimed + refundTimed;
+  // Có thể về kịp: chắc về + chưa rõ ngày. Không gồm quá hẹn / quá ngày dự kiến, không gồm khoản về sau ngày thiếu.
+  const possible = timedIn + owedUndated + refundUndated;
+  const late = owedLate + lateRefund;
+  const after = owedAfter + afterRefund;
+  // Ngày sớm nhất khoản "về sau" thật sự về (để nói rõ: hẹn trả ngày X).
+  const afterDate = owed.filter((x) => x.promised && !x.late && x.date > s.date).map((x) => x.date).sort()[0];
+  const cover =
+    timedIn >= s.amount ? 'timed' : possible >= s.amount ? 'undated' : possible + late >= s.amount ? 'late' : possible + late + after >= s.amount ? 'after' : 'none';
   // Số thiếu ở ngày bắt đầu thiếu (cùng số với trang chủ).
-  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, cover, timedIn, temporary: cover === 'timed' };
+  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, cover, timedIn, possible, lateRefund, lateOwed: owedLate, afterRefund, afterOwed: owedAfter, afterDate, temporary: cover === 'timed' };
 }
 
 /**

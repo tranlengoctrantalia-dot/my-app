@@ -93,13 +93,14 @@ describe('P0-3 phát hiện trùng mọi nguồn', () => {
     expect(findDuplicates(d)).toHaveLength(0);
   });
 
-  it('hai dòng cùng lấy từ sao kê (cùng ngày, cùng số) là hai giao dịch thật; email + sao kê thì nghi trùng', () => {
+  it('hai dòng cùng một lần nhập sao kê (cùng ngày, cùng số) là hai giao dịch thật; email + sao kê thì nghi trùng', () => {
+    // Đợt 3d.4: nguồn file mang mã lần nhập (`ai:file:<mã>`); khác lần nhập thì vẫn xét trùng (dot3d4).
     const d = withTx(
       base(),
-      swipe('f1', '2026-11-16', 99_000, { merchant: 'Shopee', source: 'ai:file' }),
-      swipe('f2', '2026-11-16', 99_000, { merchant: 'Shopee', source: 'ai:file' }),
-      swipe('r1', '2026-11-18', -99_000, { merchant: 'Shopee', myShare: -99_000, source: 'ai:file' }),
-      swipe('r2', '2026-11-18', -99_000, { merchant: 'Shopee', myShare: -99_000, source: 'ai:file' }),
+      swipe('f1', '2026-11-16', 99_000, { merchant: 'Shopee', source: 'ai:file:m1' }),
+      swipe('f2', '2026-11-16', 99_000, { merchant: 'Shopee', source: 'ai:file:m1' }),
+      swipe('r1', '2026-11-18', -99_000, { merchant: 'Shopee', myShare: -99_000, source: 'ai:file:m1' }),
+      swipe('r2', '2026-11-18', -99_000, { merchant: 'Shopee', myShare: -99_000, source: 'ai:file:m1' }),
       swipe('g', '2026-11-06', 45_678, { merchant: 'TikTok Shop Seller', source: 'gmail:x' }),
       swipe('f3', '2026-11-06', 45_678, { merchant: 'TikTok Shop', source: 'ai:file' }),
     );
@@ -400,7 +401,8 @@ describe('P0-8 một công thức, P1-9 giải thích', () => {
   });
 
   it('thiếu tạm chỉ khi có ngày thu về trước ngày thiếu', () => {
-    const t = swipe('a', '2026-11-15', 3_000_000);
+    // Ngân hàng trừ khoản hoàn vào kỳ 12 (hạn 25/12, trước / đúng ngày thiếu). Hoàn vào kỳ sau: xem dot3d4.
+    const t = swipe('a', '2026-11-15', 3_000_000, { refundPeriod: '2026-12' });
     let d = withTx(base(1_000_000), t);
     d = apply(d, [requestRefund(t, 3_000_000, TODAY)]);
     const sp = cashflow(d, TODAY);

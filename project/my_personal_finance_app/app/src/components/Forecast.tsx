@@ -4,12 +4,12 @@
  */
 import { Fragment, useState } from 'react';
 import { monthOf, monthRange, shiftPeriod, todayISO } from '../domain/calc';
-import { assumedFixed, balanceLevers, forecast, shortToday, simulate, type Forecast, type ForecastFlow, type Lever } from '../domain/forecast';
+import { assumedFixed, balanceLevers, forecast, leverDate, shortToday, simulate, type Forecast, type ForecastFlow, type Lever } from '../domain/forecast';
 import { dm, money, periodLabel } from '../domain/format';
 import { useStore } from '../store';
 import { forecastName } from './PayPlan';
 import { CategoryForm } from './Manage';
-import { Info, Sheet } from './ui';
+import { Info, MoneyInput, Sheet } from './ui';
 import { NewTip } from './WhatsNew';
 import { L } from '../labels';
 import { t } from '../i18n';
@@ -73,17 +73,36 @@ export function AssumedNote({ fc }: { fc: Forecast }) {
   );
 }
 
-const leverLabel = (l: Lever, today: string) =>
-  l.key === 'salary' ? (l.date === today ? F.simSalaryToday : t(F.simSalary, { date: dm(l.date) })) : l.key === 'owed' ? F.simOwed : l.key === 'refund' ? F.simRefund : F.simSaving;
+const leverLabel = (l: Lever, today: string) => {
+  const when = l.date === today;
+  if (l.key === 'salary') return when ? F.simSalaryToday : t(F.simSalary, { date: dm(l.date) });
+  if (l.key === 'owed') return l.parts && l.parts.length > 1 ? F.simOwedParts : when ? F.simOwed : t(F.simOwedOn, { date: dm(l.date) });
+  if (l.key === 'refund') return when ? F.simRefund : t(F.simRefundOn, { date: dm(l.date) });
+  return F.simSaving;
+};
 
-/** Thử cân đối: bật / tắt từng phương án, xem thiếu hôm nay, thiếu nhiều nhất, cuối tháng thay đổi ra sao. */
+type LeverEdit = { date?: string; amount?: number; to?: 'wallet' | 'card' };
+
+/** Thử cân đối: bật / tắt từng phương án, chọn ngày · số tiền · nơi nhận; xem thiếu hôm nay, thiếu nhiều nhất, cuối tháng. */
 export function Simulate({ until }: { until: string }) {
   const { data } = useStore();
   const today = todayISO();
   const [on, setOn] = useState<Set<string>>(new Set());
-  // Lương: mặc định giả định nhận hôm nay, cho đổi sang ngày khác (chỉ trong mô phỏng).
-  const [salDate, setSalDate] = useState('');
-  const levers = balanceLevers(data, today).map((l) => (l.key === 'salary' && salDate >= today ? { ...l, date: salDate } : l));
+  // Chỉ trong mô phỏng: ngày, số tiền, nơi nhận của từng phương án (mặc định theo ngày hẹn / dự kiến).
+  const [edit, setEdit] = useState<Record<string, LeverEdit>>({});
+  const patch = (key: string, p: LeverEdit) => setEdit((e) => ({ ...e, [key]: { ...e[key], ...p } }));
+  const levers = balanceLevers(data, today).map((l) => {
+    const e = edit[l.key] ?? {};
+    // Đổi ngày / số tiền: dùng một ngày cho cả khoản; chưa đổi: tiền ứng hộ về theo ngày hẹn từng người.
+    const own = (e.date && e.date >= today) || e.amount !== undefined;
+    return {
+      ...l,
+      ...(own ? { parts: undefined } : {}),
+      ...(e.date && e.date >= today ? { date: e.date } : {}),
+      ...(e.amount !== undefined ? { amount: Math.min(Math.max(0, e.amount), l.max ?? e.amount) } : {}),
+      ...(e.to && (e.to === 'wallet' || l.cardId) ? { to: e.to } : {}),
+    };
+  });
   if (!levers.length) return null;
   const base = forecast(data, today, until);
   const chosen = levers.filter((l) => on.has(l.key));
@@ -119,11 +138,26 @@ export function Simulate({ until }: { until: string }) {
               <span>{leverLabel(l, today)}</span>
               <b className="num pos">+{money(l.amount)}</b>
             </label>
-            {l.key === 'salary' && on.has('salary') && (
-              <label className="fc-sim__date">
-                <span>{F.simSalaryDate}</span>
-                <input type="date" className="input" min={today} max={monthRange(until).end} value={l.date} onChange={(e) => setSalDate(e.target.value)} />
-              </label>
+            {l.key !== 'saving' && on.has(l.key) && (
+              <div className="fc-sim__opts">
+                <label className="fc-sim__date">
+                  <span>{l.key === 'salary' ? F.simSalaryDate : F.simDate}</span>
+                  <input type="date" className="input" min={today} max={monthRange(until).end} value={l.date} onChange={(e) => patch(l.key, { date: e.target.value })} />
+                </label>
+                <label className="fc-sim__date">
+                  <span>{t(F.simAmount, { max: money(l.max ?? l.amount) })}</span>
+                  <MoneyInput value={l.amount} onChange={(v) => patch(l.key, { amount: v })} />
+                </label>
+                {l.key === 'refund' && l.cardId && (
+                  <label className="fc-sim__date">
+                    <span>{F.simTo}</span>
+                    <select className="input" value={l.to ?? 'wallet'} onChange={(e) => patch(l.key, { to: e.target.value as 'wallet' | 'card' })}>
+                      <option value="wallet">{F.simToWallet}</option>
+                      <option value="card">{t(F.simToCard, { date: dm(leverDate(data, { ...l, to: 'card' })) })}</option>
+                    </select>
+                  </label>
+                )}
+              </div>
             )}
           </Fragment>
         ))}
