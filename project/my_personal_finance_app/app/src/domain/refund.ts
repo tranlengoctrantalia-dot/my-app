@@ -104,7 +104,7 @@ export function setRefundStated(data: AppData, tx: Transaction, period: PeriodKe
 /**
  * Khoản hoàn cần kiểm tra lại (Đợt 3d.6.1) — MỘT nguồn cho tab Thẻ, danh sách theo dõi, Tổng quan và form Hoàn tiền:
  * `unsure` = kỳ có số ngân hàng mà chưa rõ sao kê đã trừ chưa; `check` = tiền về / dự kiến về sau hạn của kỳ đã chọn.
- * Cả hai: app chưa trừ vào số phải trả.
+ * Cả hai: app chưa trừ vào số phải trả. `recheck` = vừa mất khớp sao kê do sửa, đang tính theo ngày, cần xác nhận lại kỳ (3d.6.3).
  */
 export interface RefundCheck {
   tx: Transaction;
@@ -112,7 +112,7 @@ export interface RefundCheck {
   cardId: string;
   period: PeriodKey;
   due: ISODate;
-  status: 'unsure' | 'check';
+  status: 'unsure' | 'check' | 'recheck';
   /** Tiền đã về (khoản hoàn `refundOf` / khoản hoàn ghi tay); không có = còn đang chờ. */
   arrived: boolean;
 }
@@ -137,9 +137,9 @@ export function refundChecks(data: AppData, today: ISODate): RefundCheck[] {
       continue;
     }
     // Để Tự động: chỉ hỏi khi số sao kê đã xác nhận khác số app tính của đúng kỳ đó, và chưa khớp với dòng sao kê nào.
-    if (!tx.refundOf || moved.has(tx.id)) continue;
-    if (refundOnStatement(data, tx, cardId, own) !== 'unsure' || markedSettled(data, cardId, own)) continue;
-    if (statement(data, own, cardId).total !== data.accounts.find((a) => a.id === cardId)!.confirmed![own]) add(own, 'unsure');
+    if ((!tx.refundOf && !tx.refundRecheck) || moved.has(tx.id) || markedSettled(data, cardId, own)) continue;
+    if (refundOnStatement(data, tx, cardId, own) === 'unsure' && statement(data, own, cardId).total !== data.accounts.find((a) => a.id === cardId)!.confirmed![own]) add(own, 'unsure');
+    else if (tx.refundRecheck) add(own, 'recheck');
   }
   for (const b of refundBacks(data, today))
     if (b.land.to === 'card' && (b.status === 'unsure' || b.status === 'check'))
@@ -212,7 +212,7 @@ export function refundCover(data: AppData, tx: Transaction, today: ISODate, date
  * `unsure` = kỳ có số ngân hàng nhưng chưa rõ đã trừ chưa → giữ nguyên số ngân hàng, không trừ thêm ·
  * `check` = kỳ đã chọn đến hạn trước ngày dự kiến hoàn → không thể giảm kỳ đó, không tính, cần chọn lại.
  */
-export type BackStatus = 'requested' | 'counted' | 'undated' | 'late' | 'promised' | 'inBank' | 'unsure' | 'check';
+export type BackStatus = 'requested' | 'counted' | 'undated' | 'late' | 'promised' | 'inBank' | 'unsure' | 'check' | 'recheck';
 
 export interface RefundBack {
   tx: Transaction;

@@ -336,6 +336,8 @@ export function lateRefunds(data: AppData): Map<string, LateRefund> {
         movedOut.set(own, (movedOut.get(own) ?? 0) - r.amount);
         continue;
       }
+      // Vừa mất khớp sao kê: chưa đủ căn cứ để đoán, chờ người dùng xác nhận lại (Đợt 3d.6.3).
+      if (r.refundRecheck) continue;
       if (r.date > info.due || data.settings.cardSettled?.includes(`${card.id}:${prev}`)) continue;
       // Hoàn cho món mua cùng kỳ (mua rồi trả hàng sau ngày chốt): hai khoản bù nhau ở kỳ này, không đụng kỳ trước.
       if (tx.some((p) => p.accountId === card.id && isSpending(p) && p.amount === -r.amount && p.date <= r.date && stmtPeriodOf(data, p) === own)) continue;

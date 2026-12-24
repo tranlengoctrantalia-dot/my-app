@@ -168,7 +168,7 @@ export function shortKind(
   const afterRefund = bySt((b) => (b.status === 'counted' && !!b.date && b.date > s.date) || (b.status === 'check' && b.tx.refund!.expect! > s.date));
   // Chưa rõ sao kê đã trừ chưa, kỳ đó kịp ngày thiếu: có thể bù, phải kiểm tra trước (3d.6).
   // Gồm cả khoản đã về mà app chưa trừ (3d.6.1).
-  const reviewRefund = bySt((b) => b.status === 'unsure' && !!b.date && b.date <= s.date) + (data ? sum(refundChecks(data, sp.today).filter((c) => c.arrived && c.due <= s.date).map((c) => c.amount)) : 0);
+  const reviewRefund = bySt((b) => b.status === 'unsure' && !!b.date && b.date <= s.date) + (data ? sum(refundChecks(data, sp.today).filter((c) => c.arrived && c.status !== 'recheck' && c.due <= s.date).map((c) => c.amount)) : 0);
   const requestedRefund = bySt((b) => b.status === 'requested');
   const timedIn = owedTimed;
   // Có thể về kịp: chắc về + chưa rõ ngày. Không gồm quá hẹn / quá ngày dự kiến, không gồm khoản về sau ngày thiếu.

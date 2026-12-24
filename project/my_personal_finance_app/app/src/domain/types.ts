@@ -174,6 +174,11 @@ export interface Transaction {
    * Chỉ có hiệu lực khi đúng cả kỳ lẫn ngày; đổi một trong hai thì phải xác nhận lại.
    */
   refundPastDue?: { period: PeriodKey; date: ISODate };
+  /**
+   * Khoản hoàn từng khớp dòng sao kê nhưng đã mất khớp do sửa (Đợt 3d.6.3): tính theo ngày, không tự đoán sang kỳ khác,
+   * nhắc xác nhận lại. Hết khi khớp lại, hoặc người dùng chọn kỳ / Tự động ở form Hoàn tiền.
+   */
+  refundRecheck?: true;
   /** Thẻ: kỳ sao kê thực tế của khoản này sau đối soát (ngân hàng chốt lệch ngày). Bỏ trống = theo ngày giao dịch + ngày chốt. */
   statementPeriod?: PeriodKey;
   /** Ngày hạch toán (ngân hàng ghi sổ), có thể sau ngày giao dịch. Chỉ để đối soát / nhận diện trùng. */

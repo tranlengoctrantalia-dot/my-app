@@ -4,6 +4,7 @@
  * Giữ cả hai, và hoàn tác được.
  */
 import { fold } from '../ai/redact';
+import { cardSettings, matchedPeriod, periodOf } from './calc';
 import { splitsOf } from './split';
 import type { AppData, ISODate, Transaction, TxSplit } from './types';
 
@@ -175,6 +176,14 @@ export function resolveDup(data: AppData, pair: { a: Transaction; b: Transaction
       keep.refundPeriod = drop.refundPeriod;
       if (drop.refundStated) keep.refundStated = drop.refundStated;
     }
+  }
+  // Khoản bỏ đã khớp dòng sao kê mà khoản giữ thì chưa: cùng một giao dịch thật nên giữ lại lần xác nhận đó (Đợt 3d.6.3).
+  const p = matchedPeriod(drop);
+  if (p && !keep.reconciled && keep.amount === drop.amount && keep.accountId === drop.accountId && !(days(keep.date, drop.reconciled!.split('|')[1]) > DUP_DAYS)) {
+    const { statementPeriod: _p, refundRecheck: _c, ...rest } = keep;
+    const natural = periodOf(keep.date, cardSettings(data, keep.accountId).cutoffDay);
+    const against = keep.amount < 0 && ((!!keep.refundPeriod && keep.refundPeriod !== p) || keep.refundStated?.included === false);
+    if (!against) keep = { ...rest, reconciled: drop.reconciled, ...(p !== natural ? { statementPeriod: p } : {}) };
   }
   if (choice === 'merge') {
     if (!keep.ref && drop.ref) keep.ref = drop.ref;

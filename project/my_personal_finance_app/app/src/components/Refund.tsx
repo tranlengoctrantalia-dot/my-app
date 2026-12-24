@@ -4,7 +4,7 @@ import { cardSettings, matchedPeriod, periodInfo, periodOf, refundOnStatement, r
 import { dm, money } from '../domain/format';
 import { moneyBack } from '../domain/home';
 import { approveRefund, dropRefund, editArrived, refundLanding, refundLate, setRefundExpect, setRefundPeriod, setRefundStated, stateOn, refundArrived, refundCame, refundChecks, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
-import { keepMatch } from '../domain/reconcile';
+import { keepMatch, nearLine } from '../domain/reconcile';
 import { NewTip } from './WhatsNew';
 import type { Transaction } from '../domain/types';
 import { useStore } from '../store';
@@ -22,26 +22,38 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
   // `tx` là khoản hoàn đã về (refundOf): sửa lại số / ngày / kỳ, hoặc đưa về Đang chờ.
   const arrived = !!tx.refundOf;
   const orig = arrived ? data.transactions.find((x) => x.id === tx.refundOf) : undefined;
-  const [amount, setAmount] = useState(arrived ? -tx.amount : (tx.refund?.amount ?? tx.amount));
+  const [amount, setAmount0] = useState(arrived ? -tx.amount : (tx.refund?.amount ?? tx.amount));
   const [arriving, setArriving] = useState(arrived);
   const [accountId, setAccountId] = useState(tx.accountId);
   const [date, setDate] = useState(arrived ? tx.date : today);
   // Hoàn về thẻ: '' = để app tự đoán; còn lại = kỳ ngân hàng trừ.
-  const [period, setPeriod] = useState((arrived && matchedPeriod(tx)) || (tx.refundPeriod ?? ''));
+  const [pick, setPick] = useState(tx.refundPeriod ?? '');
   // Đợt 3d.6: số sao kê đã xác nhận đã trừ khoản hoàn này chưa (undefined = chưa rõ).
   // Lấy câu trả lời còn hiệu lực: đổi số sao kê rồi thì là chưa rõ (3d.6.1).
-  const [included, setIncluded] = useState<boolean | undefined>(() => {
-    // Đã khớp dòng sao kê nghĩa là sao kê đã trừ khoản này (3d.6.2).
-    if (arrived && matchedPeriod(tx)) return true;
+  const [stated, setStated] = useState<boolean | undefined>(() => {
     const on = tx.refundPeriod ? refundOnStatement(data, tx, tx.accountId, tx.refundPeriod) : 'open';
     return on === 'in' ? true : on === 'out' ? false : undefined;
   });
   // Đợt 3d.6.1: xác nhận ngân hàng vẫn trừ vào kỳ đã quá hạn lúc tiền về. Đổi thẻ / ngày / kỳ thì phải xác nhận lại.
   const [pastDue, setPastDue] = useState(arrived && !!tx.refundPastDue && tx.refundPastDue.period === tx.refundPeriod && tx.refundPastDue.date === tx.date);
-  const pickPeriod = (p: string, v?: boolean) => {
-    setPeriod(p);
-    setIncluded(v);
+  // Người dùng có tự chọn kỳ / trả lời trong lần mở này không. Chỉ điều tự chọn mới được ghi vào khoản hoàn (3d.6.3).
+  const [touched, setTouched] = useState(false);
+  const pickPeriod = (p: string, v?: boolean, byUser = true) => {
+    setPick(p);
+    setStated(v);
     setPastDue(false);
+    setTouched(byUser);
+  };
+  // Đã khớp dòng sao kê: kỳ và "Đã trừ" là app suy ra, chỉ để hiện, và chỉ khi các ô đang nhập còn đúng với dòng đó.
+  const matchP = arrived ? matchedPeriod(tx) : undefined;
+  const fits = !!matchP && accountId === tx.accountId && amount === -tx.amount && !!date && nearLine(tx.reconciled!, date);
+  const period = fits && !touched ? matchP! : pick;
+  const included = fits && period === matchP && stated === undefined ? true : stated;
+  const lost = arrived && !touched && !pick && ((!!matchP && !fits) || !!tx.refundRecheck);
+  const setAmount = (v: number) => {
+    setAmount0(v);
+    // "Đã trừ" là nói về số tiền cũ: đổi số tiền thì hỏi lại. "Chưa trừ" vẫn đúng.
+    if (arrived && v !== amount && stated) setStated(undefined);
   };
   const [expect, setExpect] = useState(tx.refund?.expect ?? '');
   const [approved, setApproved] = useState(!!tx.refund?.approved);
@@ -193,11 +205,11 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
               <Info>{F.landPeriodInfo}</Info>
             </span>
             <div className="segmented segmented--wrap">
-              <button type="button" aria-pressed={!tx.refundPeriod} onClick={() => (setPeriod(''), setIncluded(undefined), dispatch({ type: 'upsertTx', tx: setRefundPeriod(tx, undefined) }))}>
+              <button type="button" aria-pressed={!tx.refundPeriod} onClick={() => (setPick(''), setStated(undefined), dispatch({ type: 'upsertTx', tx: setRefundPeriod(tx, undefined) }))}>
                 {F.periodAuto}
               </button>
               {choices.map((p) => (
-                <button key={p} type="button" aria-pressed={tx.refundPeriod === p} onClick={() => (setPeriod(p), setIncluded(undefined), dispatch({ type: 'upsertTx', tx: setRefundPeriod(tx, p) }))}>
+                <button key={p} type="button" aria-pressed={tx.refundPeriod === p} onClick={() => (setPick(p), setStated(undefined), dispatch({ type: 'upsertTx', tx: setRefundPeriod(tx, p) }))}>
                   {t(F.periodDue, { date: dm(periodInfo(p, cardSettings(data, tx.accountId)).due) })}
                 </button>
               ))}
@@ -208,8 +220,8 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
           land?.to === 'card' &&
           !arriving &&
           askStatement(pendTotal, pendOn === 'in' ? true : pendOn === 'out' ? false : undefined, (v) => {
-            setPeriod(land.period);
-            setIncluded(v);
+            setPick(land.period);
+            setStated(v);
             dispatch({ type: 'upsertTx', tx: setRefundStated(data, tx, land.period, v) });
           })}
         {!status && !arrived && (
@@ -243,7 +255,7 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
           <>
             <label className="field">
               <span>{F.to}</span>
-              <select value={accountId} onChange={(e) => (setAccountId(e.target.value), pickPeriod(''))}>
+              <select value={accountId} onChange={(e) => (setAccountId(e.target.value), pickPeriod('', undefined, false))}>
                 {data.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -273,6 +285,11 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
                 </div>
               </div>
             )}
+            {lost && isCard && (
+              <p className="refund-status refund-status--failed" data-refund-lost>
+                <span className="tag tag--danger">{F.tagCheck}</span> {F.lostMatch}
+              </p>
+            )}
             {arrTotal !== undefined && askStatement(arrTotal, included, (v) => pickPeriod(v === undefined ? period : askOn, v))}
             {askPast && (
               <>
@@ -292,9 +309,9 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
               className="btn btn--primary btn--block"
               disabled={amount <= 0 || badDate || (askPast && !pastDue)}
               onClick={() => {
-                const opts = { date, accountId, amount, period: isCard && period ? period : undefined, stated: isCard && period ? stateOn(data, accountId, period, included) : undefined, pastDue: askPast && pastDue };
+                const opts = { date, accountId, amount, period: isCard && pick ? pick : undefined, stated: isCard && pick ? stateOn(data, accountId, pick, stated) : undefined, pastDue: askPast && pastDue };
                 // Sửa khoản đã về: ghi đè đúng khoản đó, không tạo thêm (không trừ 2 lần).
-                if (arrived) save(keepMatch(data, tx, editArrived(tx, orig, opts)));
+                if (arrived) save(keepMatch(data, tx, editArrived(tx, orig, opts), touched));
                 else save(...refundArrived(tx, opts));
               }}
             >

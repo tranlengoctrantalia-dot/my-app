@@ -106,11 +106,19 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
       return { ...s, accounts: s.accounts.filter((x) => x.id !== a.id) };
     case 'mergeAccount': {
       const to = (id?: string) => (id === a.from ? a.to : id);
+      const toCard = s.accounts.find((x) => x.id === a.to)?.kind === 'credit';
+      // Gồm cả bản lưu để hoàn tác gộp trùng: hoàn tác sau này không đưa khoản về thẻ đã xoá (Đợt 3d.6.3).
+      const move = (t: Transaction): Transaction => ({
+        ...(t.accountId === a.from ? dropCardMatch(t, toCard) : t),
+        accountId: to(t.accountId)!,
+        ...(t.toAccountId ? { toAccountId: to(t.toAccountId) } : {}),
+        ...(t.mergeLog ? { mergeLog: t.mergeLog.map((m) => ({ ...m, dropped: move(m.dropped), prev: move(m.prev) })) } : {}),
+      });
       return {
         ...s,
         accounts: s.accounts.filter((x) => x.id !== a.from),
         transactions: s.transactions
-          .map((t) => (t.accountId === a.from || t.toAccountId === a.from ? { ...(t.accountId === a.from ? dropCardMatch(t) : t), accountId: to(t.accountId)!, toAccountId: to(t.toAccountId) } : t))
+          .map((t) => (t.accountId === a.from || t.toAccountId === a.from || t.mergeLog ? move(t) : t))
           // Chuyển giữa 2 nguồn giờ thành cùng 1 nguồn → bỏ.
           .filter((t) => !(t.kind === 'transfer' && t.accountId === t.toAccountId)),
         recurring: s.recurring?.map((r) => (r.accountId === a.from ? { ...r, accountId: a.to } : r)),

@@ -593,7 +593,7 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
   const creditLeft = cardReserves(data, today).reduce((a, r) => a + Math.max(0, creditAvailable(r) ?? 0), 0);
   // Đợt 3d.5: chỉ khoản chưa tính (Chờ hoàn, chưa rõ ngày, quá hẹn); Đã duyệt có ngày đã nằm trong dự báo.
   const pendingRefund = refundBacks(data, todayISO()).filter((b) => b.status !== 'counted' && b.status !== 'inBank').reduce((a, b) => a + b.amount, 0)
-    + refundChecks(data, today).filter((c) => c.arrived).reduce((a, c) => a + c.amount, 0);
+    + refundChecks(data, today).filter((c) => c.arrived && c.status !== 'recheck').reduce((a, c) => a + c.amount, 0);
   const items: { key: string; title: string; sub: string; run?: () => void; tone?: string }[] = [];
   // Đầu sheet: nguyên nhân + số tiền cần cân đối; sau đó mới tới các hướng xử lý (kèm số tiền).
   // Cùng bộ dự báo với "Mua được không" (tới hết tháng sau): thiếu lần đầu và thiếu nhiều nhất tách riêng.
@@ -691,7 +691,7 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
       : b.status === 'promised'
         ? tr(S.backSt.promised, { date: b.date ? dm(b.date) : '—' })
         : S.backSt[b.status === 'counted' ? 'counted' : b.status];
-  const backTone = (st: BackItem['status']) => (st === 'late' || st === 'check' || st === 'unsure' ? 'neg' : st === 'counted' || st === 'inBank' ? 'pos' : 'muted');
+  const backTone = (st: BackItem['status']) => (st === 'late' || st === 'recheck' || st === 'check' || st === 'unsure' ? 'neg' : st === 'counted' || st === 'inBank' ? 'pos' : 'muted');
   const gapOut = gap?.after.filter((f) => f.out) ?? [];
   // Vì sao số thiếu khác số âm cuối tháng: nằm sau (i), không hiện chữ trên màn.
   const gapText =
