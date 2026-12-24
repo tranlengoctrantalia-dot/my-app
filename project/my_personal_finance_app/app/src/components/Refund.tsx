@@ -1,9 +1,10 @@
 /** Hoàn tiền có trạng thái: Chờ hoàn → Đã duyệt → Đã về (một phần / đủ) / Không về (TASK-0021 Đợt 2, 3d.5). */
 import { useState } from 'react';
-import { cardSettings, periodInfo, periodOf, refundOnStatement, refundPastDue, shiftPeriod, todayISO } from '../domain/calc';
+import { cardSettings, matchedPeriod, periodInfo, periodOf, refundOnStatement, refundPastDue, shiftPeriod, todayISO } from '../domain/calc';
 import { dm, money } from '../domain/format';
 import { moneyBack } from '../domain/home';
 import { approveRefund, dropRefund, editArrived, refundLanding, refundLate, setRefundExpect, setRefundPeriod, setRefundStated, stateOn, refundArrived, refundCame, refundChecks, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
+import { keepMatch } from '../domain/reconcile';
 import { NewTip } from './WhatsNew';
 import type { Transaction } from '../domain/types';
 import { useStore } from '../store';
@@ -26,10 +27,12 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
   const [accountId, setAccountId] = useState(tx.accountId);
   const [date, setDate] = useState(arrived ? tx.date : today);
   // Hoàn về thẻ: '' = để app tự đoán; còn lại = kỳ ngân hàng trừ.
-  const [period, setPeriod] = useState(tx.refundPeriod ?? '');
+  const [period, setPeriod] = useState((arrived && matchedPeriod(tx)) || (tx.refundPeriod ?? ''));
   // Đợt 3d.6: số sao kê đã xác nhận đã trừ khoản hoàn này chưa (undefined = chưa rõ).
   // Lấy câu trả lời còn hiệu lực: đổi số sao kê rồi thì là chưa rõ (3d.6.1).
   const [included, setIncluded] = useState<boolean | undefined>(() => {
+    // Đã khớp dòng sao kê nghĩa là sao kê đã trừ khoản này (3d.6.2).
+    if (arrived && matchedPeriod(tx)) return true;
     const on = tx.refundPeriod ? refundOnStatement(data, tx, tx.accountId, tx.refundPeriod) : 'open';
     return on === 'in' ? true : on === 'out' ? false : undefined;
   });
@@ -291,7 +294,7 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
               onClick={() => {
                 const opts = { date, accountId, amount, period: isCard && period ? period : undefined, stated: isCard && period ? stateOn(data, accountId, period, included) : undefined, pastDue: askPast && pastDue };
                 // Sửa khoản đã về: ghi đè đúng khoản đó, không tạo thêm (không trừ 2 lần).
-                if (arrived) save(editArrived(tx, orig, opts));
+                if (arrived) save(keepMatch(data, tx, editArrived(tx, orig, opts)));
                 else save(...refundArrived(tx, opts));
               }}
             >

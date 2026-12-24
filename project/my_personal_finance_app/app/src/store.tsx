@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { starterCategories, starterData } from './data/starter';
 import { mergeSamePeople, migratePeople, migratePresets } from './domain/split';
+import { dropCardMatch } from './domain/reconcile';
 import type { Account, AppData, Budget, Category, Goal, Installment, Recurring, Settings, Transaction } from './domain/types';
 import { adjustFor, balanceAnchor, installmentParts, pinOnCutoff, recurringDue } from './domain/calc';
 import { endOfDayTs, withImport } from './domain/match';
@@ -38,12 +39,6 @@ type Action =
   /** Lưu kết quả nhập sao kê một lượt: ví mới, khoản mới, khoản sửa (ghi tiền trả lại). */
   | { type: 'applyImport'; accounts: Account[]; add: Transaction[]; update: Transaction[]; seen?: Record<string, string[]> }
   | { type: 'replace'; data: AppData };
-
-/** Kỳ trừ khoản hoàn và câu trả lời về sao kê là của thẻ cũ: gộp sang nguồn khác thì bỏ (Đợt 3d.6.1). */
-function noRefundPeriod(t: Transaction): Transaction {
-  const { refundPeriod: _p, refundStated: _s, refundPastDue: _d, ...rest } = t;
-  return rest;
-}
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
@@ -115,7 +110,7 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
         ...s,
         accounts: s.accounts.filter((x) => x.id !== a.from),
         transactions: s.transactions
-          .map((t) => (t.accountId === a.from || t.toAccountId === a.from ? { ...(t.accountId === a.from ? noRefundPeriod(t) : t), accountId: to(t.accountId)!, toAccountId: to(t.toAccountId) } : t))
+          .map((t) => (t.accountId === a.from || t.toAccountId === a.from ? { ...(t.accountId === a.from ? dropCardMatch(t) : t), accountId: to(t.accountId)!, toAccountId: to(t.toAccountId) } : t))
           // Chuyển giữa 2 nguồn giờ thành cùng 1 nguồn → bỏ.
           .filter((t) => !(t.kind === 'transfer' && t.accountId === t.toAccountId)),
         recurring: s.recurring?.map((r) => (r.accountId === a.from ? { ...r, accountId: a.to } : r)),

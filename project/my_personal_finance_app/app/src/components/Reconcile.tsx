@@ -1,7 +1,7 @@
 /** Tab Thẻ → Đối chiếu sao kê: đọc file sao kê, so với các khoản đã ghi trên thẻ, chỉ ra thiếu / trùng / lệch. */
 import { useRef, useState } from 'react';
 import { dm, money, uid } from '../domain/format';
-import { reconcile, type StatementLine } from '../domain/reconcile';
+import { keepMatch, reconcile, type StatementLine } from '../domain/reconcile';
 import type { AppData, PeriodKey, Transaction } from '../domain/types';
 import { cardSettings, periodInfo } from '../domain/calc';
 import { GmailError, bankQuery, fetchBankEmails } from '../sync/gmail';
@@ -143,7 +143,7 @@ export function ReconcileSheet({
 
   function fixAmount(tx: Transaction, amount: number) {
     // Đổi số tiền: phần mình và phần từng người chia lại theo tỉ lệ cũ (TASK-0021 lỗi 05b).
-    dispatch({ type: 'upsertTx', tx: withAmount(tx, amount) });
+    dispatch({ type: 'upsertTx', tx: keepMatch(data, tx, withAmount(tx, amount)) });
     setDone((s) => new Set(s).add(tx.id));
   }
 

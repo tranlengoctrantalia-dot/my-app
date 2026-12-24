@@ -117,6 +117,9 @@ export function cardSettings(data: AppData, cardId?: string): Settings {
 /** Kỳ sao kê của một khoản: kỳ đã gán khi đối soát (`statementPeriod`), không thì theo ngày giao dịch + ngày chốt của thẻ đó. */
 export const stmtPeriodOf = (data: AppData, t: Transaction): PeriodKey => t.statementPeriod ?? periodOf(t.date, cardSettings(data, t.accountId).cutoffDay);
 
+/** Kỳ của dòng sao kê mà khoản này đã được người dùng xác nhận khớp (`reconciled` = "kỳ|ngày|số tiền|nơi chi"). */
+export const matchedPeriod = (t: Transaction): PeriodKey | undefined => t.reconciled?.match(/^(\d{4}-\d{2})\|/)?.[1];
+
 /**
  * Đổi ngày chốt (chung hoặc riêng một thẻ) không được làm xê dịch giao dịch của kỳ đã xác nhận / đã tất toán / đã đối soát:
  * những khoản đó được giữ ở kỳ cũ (`statementPeriod`). Kỳ chưa xác nhận thì tính lại theo ngày chốt mới. Thẻ khác không đổi.
@@ -317,6 +320,8 @@ export function lateRefunds(data: AppData): Map<string, LateRefund> {
     const movedIn = new Map<PeriodKey, number>();
     for (const r of refunds) {
       const own = stmtPeriodOf(data, r);
+      // Đã khớp một dòng của sao kê kỳ này: bằng chứng từ ngân hàng, không đoán sang kỳ khác (Đợt 3d.6.2).
+      if (matchedPeriod(r) === own) continue;
       const prev = shiftPeriod(own, -1);
       const info = periodInfo(prev, cs);
       // Người dùng đã chọn kỳ (Đợt 2): theo đúng lựa chọn, không đoán.

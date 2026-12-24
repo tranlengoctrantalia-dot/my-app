@@ -6,7 +6,7 @@
  *   Đã về     → thành một khoản hoàn (số âm) vào đúng thẻ / ví nhận; thẻ thì chọn được trừ vào kỳ nào.
  *   Không về  → giữ cờ "không về" để nhắc người dùng xử lý.
  */
-import { cardSettings, lateRefunds, markedSettled, periodInfo, periodOf, refundOnStatement, refundPastDue, statement } from './calc';
+import { cardSettings, lateRefunds, markedSettled, matchedPeriod, periodInfo, periodOf, refundOnStatement, refundPastDue, statement, stmtPeriodOf } from './calc';
 import { uid } from './format';
 import type { AppData, ISODate, PeriodKey, Transaction } from './types';
 
@@ -124,6 +124,9 @@ export function refundChecks(data: AppData, today: ISODate): RefundCheck[] {
     if (tx.cancelled || tx.kind || tx.amount >= 0) continue;
     const cardId = tx.accountId;
     if (data.accounts.find((a) => a.id === cardId)?.kind !== 'credit') continue;
+    const own = stmtPeriodOf(data, tx);
+    // Đã khớp dòng sao kê: ngân hàng đã trừ ở đúng kỳ đó, không cần hỏi (3d.6.2).
+    if (matchedPeriod(tx) === own) continue;
     const cs = cardSettings(data, cardId);
     const add = (period: PeriodKey, status: RefundCheck['status']) => out.push({ tx, amount: -tx.amount, cardId, period, due: periodInfo(period, cs).due, status, arrived: true });
     const p = tx.refundPeriod;
@@ -135,8 +138,7 @@ export function refundChecks(data: AppData, today: ISODate): RefundCheck[] {
     }
     // Để Tự động: chỉ hỏi khi số sao kê đã xác nhận khác số app tính của đúng kỳ đó, và chưa khớp với dòng sao kê nào.
     if (!tx.refundOf || moved.has(tx.id)) continue;
-    const own = tx.statementPeriod ?? periodOf(tx.date, cs.cutoffDay);
-    if (refundOnStatement(data, tx, cardId, own) !== 'unsure' || tx.reconciled?.startsWith(`${own}|`) || markedSettled(data, cardId, own)) continue;
+    if (refundOnStatement(data, tx, cardId, own) !== 'unsure' || markedSettled(data, cardId, own)) continue;
     if (statement(data, own, cardId).total !== data.accounts.find((a) => a.id === cardId)!.confirmed![own]) add(own, 'unsure');
   }
   for (const b of refundBacks(data, today))

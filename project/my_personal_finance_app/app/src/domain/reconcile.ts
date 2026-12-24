@@ -6,7 +6,7 @@
  */
 import { fold } from '../ai/redact';
 import { sameMerchant as dupSame } from './dedupe';
-import { cardSettings, installmentActive, installmentAmount, installmentPrincipal, isSpending, live, periodOf, statement, stmtPeriodOf } from './calc';
+import { cardSettings, installmentActive, installmentAmount, installmentPrincipal, isSpending, live, matchedPeriod, periodOf, statement, stmtPeriodOf } from './calc';
 import type { AppData, ISODate, Installment, PeriodKey, Transaction } from './types';
 
 /** Một dòng trên sao kê. amount: dương = chi, âm = hoàn tiền. */
@@ -244,7 +244,44 @@ export function assignPeriod(data: AppData, tx: Transaction, period: PeriodKey |
 
 /** Xác nhận khoản này khớp dòng sao kê (và tính vào đúng kỳ của dòng đó). */
 export function confirmLine(data: AppData, tx: Transaction, period: PeriodKey, line: StatementLine): Transaction {
-  return { ...assignPeriod(data, tx, period), reconciled: lineKey(period, line) };
+  return { ...assignPeriod(data, tx.amount < 0 ? dropRefundPeriod(tx) : tx, period), reconciled: lineKey(period, line) };
+}
+
+/** Khoản hoàn: bỏ kỳ trừ chọn tay, câu trả lời về sao kê, xác nhận ngoại lệ (dòng sao kê thật thay cho lựa chọn đó). */
+function dropRefundPeriod(tx: Transaction): Transaction {
+  const { refundPeriod: _p, refundStated: _s, refundPastDue: _d, ...rest } = tx;
+  return rest;
+}
+
+/** Bỏ khớp dòng sao kê và kỳ đã gán: khoản trở về kỳ theo ngày giao dịch. */
+function dropMatch(tx: Transaction): Transaction {
+  const { statementPeriod: _p, reconciled: _r, ...rest } = tx;
+  return rest;
+}
+
+/** Khoản chuyển sang nguồn tiền khác: mọi thông tin đối soát là của thẻ cũ, bỏ hết. Giữ mã giao dịch `ref` (định danh của ngân hàng). */
+export function dropCardMatch(tx: Transaction): Transaction {
+  const { hold: _h, postedDate: _d, ...rest } = dropRefundPeriod(dropMatch(tx));
+  return rest;
+}
+
+/**
+ * Sau khi sửa khoản `before` thành `next` (Đợt 3d.6.2, dùng chung cho mọi form): đối soát cũ còn đúng không?
+ * - Đổi nguồn tiền: bỏ hết thông tin đối soát của thẻ cũ.
+ * - Đổi số tiền / loại: không còn khớp dòng cũ → bỏ khớp và kỳ đã gán.
+ * - Đổi ngày: còn trong khoảng lệch ngày mà đối soát chấp nhận thì giữ đúng kỳ đã khớp; xa hơn thì bỏ.
+ * - Khoản hoàn: chọn kỳ trừ khác kỳ đã khớp, hoặc trả lời "Chưa trừ" → theo lựa chọn mới, bỏ khớp.
+ */
+export function keepMatch(data: AppData, before: Transaction | undefined, next: Transaction): Transaction {
+  if (!before) return next;
+  if (before.accountId !== next.accountId) return dropCardMatch(next);
+  if (!next.reconciled && !next.statementPeriod) return next;
+  if (before.amount !== next.amount || before.kind !== next.kind) return dropMatch(next);
+  const p = matchedPeriod(next);
+  if (p && next.amount < 0 && ((next.refundPeriod && next.refundPeriod !== p) || (next.refundStated?.period === p && !next.refundStated.included))) return dropMatch(next);
+  if (before.date === next.date) return next;
+  if (days(next.date, p ? next.reconciled!.split('|')[1] : before.date) > DAY_SLACK) return dropMatch(next);
+  return p ? assignPeriod(data, next, p) : next;
 }
 
 /** Thêm khoản ngân hàng có mà app chưa ghi, vào đúng kỳ sao kê đang đối soát. */

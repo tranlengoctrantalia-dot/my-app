@@ -5,6 +5,7 @@ import { cardSettings, installmentPayment, INSTALLMENT_TERMS, periodOf, shiftPer
 import { dayLabel, dm, money, periodLabel, uid } from '../domain/format';
 import type { Transaction, TxSplit } from '../domain/types';
 import { BUILTIN, CUSTOM, customRatios, findPreset, inferSplit, peopleOf, personName, presetLabel, received, setPaid, splitByRatio, splitsOf } from '../domain/split';
+import { keepMatch } from '../domain/reconcile';
 import { keptFields } from '../domain/txkeep';
 import { useStore } from '../store';
 import { Info, MoneyInput, Sheet } from './ui';
@@ -381,7 +382,8 @@ export function TxForm({
     }
     const sign = refund ? -1 : 1;
     const recurringId = canRepeat && repeat && !inst ? uid() : undefined;
-    const next: Transaction = {
+    const prev = tx && (data.transactions.find((x) => x.id === tx.id) ?? tx);
+    const next: Transaction = keepMatch(data, prev, {
       id: tx?.id ?? uid(),
       date,
       merchant:
@@ -401,8 +403,8 @@ export function TxForm({
       installmentId: tx?.installmentId,
       cancelled: tx && cancelled ? true : undefined,
       // Bản mới nhất trong sổ (phần Hoàn tiền trong form ghi thẳng vào sổ).
-      ...keptFields(tx && (data.transactions.find((x) => x.id === tx.id) ?? tx), cancelled, sign * amount, accountId),
-    };
+      ...keptFields(prev, cancelled, sign * amount, accountId),
+    });
     if (inst) return saveInstallment(next);
     if (!dupOk(next)) return;
     if (onSave) onSave(next);

@@ -6,7 +6,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { starterData } from '../data/starter';
-import { periodLeft, statement } from '../domain/calc';
+import { periodLeft, statement, stmtPeriodOf } from '../domain/calc';
+import { assignPeriod, confirmLine } from '../domain/reconcile';
+import { refundChecks } from '../domain/refund';
 import type { AppData, Transaction } from '../domain/types';
 import { StoreProvider, useStore } from '../store';
 import { CardStatement } from '../screens/CardStatement';
@@ -59,7 +61,7 @@ function openTx(id: string) {
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const pressed = (name: string | RegExp) => screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true';
 const setDate = (v: string) => fireEvent.change(document.querySelector('input[type=date]')!, { target: { value: v } });
-const setAmount = (v: string) => fireEvent.change(document.querySelector('.field--big input')!, { target: { value: v } });
+const setAmount = (v: string) => fireEvent.change(document.querySelector('.field--big input, .money-input input')!, { target: { value: v } });
 const setAccount = (v: string) => fireEvent.change(document.querySelector('select')!, { target: { value: v } });
 const saveBtn = () => screen.getByRole('button', { name: /^Lưu/ }) as HTMLButtonElement;
 
@@ -361,5 +363,157 @@ describe('đổi số tiền · đổi kỳ · mở lại form', () => {
     expect(now().transactions.filter((x) => x.refundOf)).toHaveLength(0);
     open('mon');
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Đã về' })).toBeTruthy();
+  });
+});
+
+/** Khớp khoản hoàn với một dòng của sao kê kỳ 01/2027 (như bấm Xác nhận ở Đối soát). */
+function matchJanuary(d: AppData) {
+  const i = d.transactions.findIndex((t) => t.id === 'hoan');
+  const t = d.transactions[i];
+  d.transactions[i] = confirmLine(d, t, '2027-01', { date: t.date, merchant: t.merchant, amount: t.amount });
+}
+
+describe('Đợt 3d.6.2 (test của Tèo trên 9125596)', () => {
+  it('P0-04 đổi thẻ phải bỏ kỳ đã khớp của thẻ cũ', () => {
+    const d = base({}, {}, tx('mon', '2026-11-20', 1_000_000, 'a'), came('2026-12-06'));
+    matchJanuary(d);
+    seed(d);
+    open('hoan');
+    setAccount('b');
+    fireEvent.click(saveBtn());
+    expect(stmtPeriodOf(now(), back())).toBe(P12);
+    expect(back().reconciled).toBeUndefined();
+  });
+
+  it('P0-05 khoản hoàn đã khớp sao kê kỳ 01 không được trả cho kỳ 12', () => {
+    const d = base({ [P12]: 4_000_000, '2027-01': 1_000_000 }, {}, tx('mon', '2026-11-20', 4_000_000, 'a'), tx('jan', '2026-12-12', 2_000_000, 'a'), came('2026-12-15'), tx('pay', '2026-12-19', 3_000_000, 'bank', { kind: 'transfer', toAccountId: 'a', source: 'cardpay:2026-12' }));
+    matchJanuary(d);
+    expect(periodLeft(d, 'a', P12)).toBe(1_000_000);
+    expect(statement(d, P12, 'a').refundsAfter).toBe(0);
+    expect(refundChecks(d, '2027-01-07')).toHaveLength(0);
+  });
+
+  /** Khoản hoàn 15/12 đã khớp sao kê kỳ 01 (thẻ A), chưa xác nhận số kỳ nào. */
+  const matched = (date = '2026-12-15', extra: Partial<Transaction> = {}) => {
+    const d = base({}, {}, tx('mon', '2026-11-20', 1_000_000, 'a'), came(date, extra));
+    matchJanuary(d);
+    seed(d);
+    return d;
+  };
+  const saveTx = () => fireEvent.click(screen.getAllByRole('button', { name: /^Lưu/ }).pop()!);
+  const pickB = () => fireEvent.change([...document.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'b'))!, { target: { value: 'b' } });
+  const clean = (t: Transaction) => {
+    for (const k of ['statementPeriod', 'reconciled', 'refundPeriod', 'refundStated', 'refundPastDue', 'hold', 'postedDate'] as const) expect(t[k], k).toBeUndefined();
+  };
+
+  for (const [name, edit, save] of [
+    ['form Hoàn tiền', () => (open('hoan'), setAccount('b')), () => fireEvent.click(saveBtn())],
+    ['form Sổ chi', () => (openTx('hoan'), pickB()), saveTx],
+  ] as const)
+    it(`P0-04 đổi thẻ ở ${name}: bỏ mọi thông tin đối soát của thẻ cũ, giữ mã giao dịch`, () => {
+      matched('2026-12-06', { hold: true, postedDate: '2026-12-08', ref: 'FT01' });
+      expect(stmtPeriodOf(now(), back())).toBe('2027-01');
+      edit();
+      save();
+      expect(back()).toMatchObject({ accountId: 'b', ref: 'FT01' });
+      clean(back());
+      expect(stmtPeriodOf(now(), back())).toBe(P12);
+    });
+
+  it('P0-04 gộp thẻ A vào B: bỏ mọi thông tin đối soát của thẻ A, khoản của thẻ B giữ nguyên', () => {
+    const d = matched('2026-12-06', { hold: true, postedDate: '2026-12-08' });
+    d.transactions.push(tx('cuaB', '2026-12-01', 5, 'b', { statementPeriod: '2027-01', reconciled: '2027-01|2026-12-01|5|cuaB' }));
+    seed(d);
+    const Merge = () => {
+      const { dispatch } = useStore();
+      return <button onClick={() => dispatch({ type: 'mergeAccount', from: 'a', to: 'b' })}>gộp</button>;
+    };
+    render(<StoreProvider><Merge /></StoreProvider>);
+    press('gộp');
+    clean(back());
+    expect(now().transactions.find((x) => x.id === 'cuaB')).toMatchObject({ statementPeriod: '2027-01', reconciled: '2027-01|2026-12-01|5|cuaB' });
+  });
+
+  for (const [name, edit, save] of [
+    ['form Hoàn tiền', (v: string) => (open('hoan'), setDate(v)), () => fireEvent.click(saveBtn())],
+    ['form Sổ chi', (v: string) => (openTx('hoan'), setDate(v)), saveTx],
+  ] as const)
+    it(`đổi ngày ở ${name}: lệch tới 3 ngày vẫn là dòng đó (giữ kỳ 01), xa hơn thì bỏ khớp`, () => {
+      matched('2026-12-08');
+      edit('2026-12-05'); // qua ngày chốt 6/12, nhưng dòng sao kê vẫn là kỳ 01
+      save();
+      expect(back().reconciled).toBeTruthy();
+      expect(stmtPeriodOf(now(), back())).toBe('2027-01');
+      edit('2026-12-04');
+      save();
+      expect(back().reconciled).toBeUndefined();
+      expect(back().statementPeriod).toBeUndefined();
+    });
+
+  for (const [name, edit, save] of [
+    ['form Hoàn tiền', () => (open('hoan'), setAmount('400000')), () => fireEvent.click(saveBtn())],
+    ['form Sổ chi', () => (openTx('hoan'), setAmount('400000')), saveTx],
+  ] as const)
+    it(`đổi số tiền ở ${name}: không còn khớp dòng cũ`, () => {
+      matched();
+      edit();
+      save();
+      expect(back().amount).toBe(-400_000);
+      expect(back().reconciled).toBeUndefined();
+    });
+
+  it('mở rồi lưu không đổi gì: vẫn khớp, số không đổi (cả hai form)', () => {
+    matched();
+    open('hoan');
+    fireEvent.click(saveBtn());
+    expect(back().reconciled).toBeTruthy();
+    openTx('hoan');
+    saveTx();
+    expect(back().reconciled).toBeTruthy();
+    expect(statement(now(), '2027-01', 'a').total).toBe(-1_000_000);
+    expect(periodLeft(now(), 'a', P12)).toBe(1_000_000);
+  });
+
+  it('đã khớp kỳ 01: form hiện đúng kỳ 01; chọn tay kỳ 12 thì theo lựa chọn mới và bỏ khớp', () => {
+    matched();
+    open('hoan');
+    expect(pressed(/Kỳ hạn 25\/01/)).toBe(true);
+    press(/Kỳ hạn 25\/12/);
+    fireEvent.click(saveBtn());
+    expect(back().reconciled).toBeUndefined();
+    expect(back().refundPeriod).toBe(P12);
+    expect(periodLeft(now(), 'a', P12)).toBe(0);
+    expect(statement(now(), '2027-01', 'a').total).toBe(0);
+  });
+
+  it('trước chọn tay kỳ 12, sau đó xác nhận khớp dòng sao kê kỳ 01: theo dòng sao kê, chỉ tính một lần', () => {
+    matched('2026-12-15', { refundPeriod: P12 });
+    expect(back().refundPeriod).toBeUndefined();
+    expect(periodLeft(now(), 'a', P12)).toBe(1_000_000);
+    expect(statement(now(), '2027-01', 'a').total).toBe(-1_000_000);
+  });
+
+  it('khoản mua đang chờ hoàn được khớp dòng mua: giữ kỳ hoàn đã chọn', () => {
+    const d = base({}, {}, wait({ refundPeriod: '2027-01' }));
+    expect(confirmLine(d, d.transactions[0], P12, { date: '2026-11-20', merchant: 'mon', amount: 1_000_000 }).refundPeriod).toBe('2027-01');
+  });
+
+  it('chưa khớp dòng nào: suy đoán tự động như cũ', () => {
+    const d = base({}, {}, tx('mon', '2026-11-20', 4_000_000, 'a'), came('2026-12-15'), tx('pay', '2026-12-19', 3_000_000, 'bank', { kind: 'transfer', toAccountId: 'a', source: 'cardpay:2026-12' }));
+    expect(statement(d, P12, 'a').refundsAfter).toBe(1_000_000);
+    matchJanuary(d);
+    expect(statement(d, P12, 'a').refundsAfter).toBe(0);
+    expect(statement(d, '2027-01', 'a').total).toBe(-1_000_000);
+  });
+
+  it('kỳ gán tay chưa có dòng sao kê: đổi ngày xa thì tính lại theo ngày', () => {
+    const d = base({}, {}, tx('mon', '2026-11-20', 1_000_000, 'a'), came('2026-12-05'));
+    d.transactions[1] = assignPeriod(d, d.transactions[1], '2027-01');
+    seed(d);
+    openTx('hoan');
+    setDate('2026-11-25');
+    saveTx();
+    expect(back().statementPeriod).toBeUndefined();
+    expect(stmtPeriodOf(now(), back())).toBe(P12);
   });
 });
