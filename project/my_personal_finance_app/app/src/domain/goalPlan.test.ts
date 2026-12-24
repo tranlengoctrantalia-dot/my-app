@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contributions, delayFor, reachDate, type GoalState } from './goalPlan';
+import { contributions, delayFor, reachDate, saveNeed, type GoalState } from './goalPlan';
 
 const K = 1_000;
 const M = 1_000_000;
@@ -72,5 +72,28 @@ describe('TASK-0022 22A lịch góp mục tiêu', () => {
     const copy = structuredClone(g);
     delayFor(g, TODAY, 600 * K, '2027-01-05');
     expect(g).toEqual(copy);
+  });
+});
+
+describe('TASK-0022 ngân sách Để dành và lịch góp', () => {
+  const need = (budget: number, ...d: [string, number, ('inBudget' | 'separate')?][]) => saveNeed(budget * M, d.map(([id, due, link]) => ({ id, due: due * M, link })));
+
+  it('ngân sách gồm mục tiêu: chỉ thêm phần ngân sách chưa che', () => {
+    expect(need(3, ['a', 1, 'inBudget'], ['b', 1, 'inBudget'])).toMatchObject({ covered: 2 * M, uncovered: 0, low: 3 * M, high: 3 * M });
+    expect(need(1, ['a', 1, 'inBudget'], ['b', 1, 'inBudget'])).toMatchObject({ covered: M, uncovered: M, low: 2 * M, high: 2 * M });
+  });
+  it('độc lập: cộng riêng, không lấy số lớn hơn', () => {
+    expect(need(3, ['a', 2, 'separate'])).toMatchObject({ covered: 0, uncovered: 0, separate: 2 * M, low: 5 * M, high: 5 * M });
+  });
+  it('vừa trong vừa ngoài ngân sách', () => {
+    expect(need(1, ['a', 2, 'inBudget'], ['b', 1, 'separate'])).toMatchObject({ covered: M, uncovered: M, separate: M, low: 3 * M, high: 3 * M });
+  });
+  it('chưa chọn quan hệ: trả hai đầu và tên mục tiêu cần hỏi; không có ngân sách thì không cần hỏi', () => {
+    expect(need(3, ['a', 2])).toMatchObject({ low: 3 * M, high: 5 * M, ask: ['a'] });
+    expect(need(0, ['a', 2])).toMatchObject({ low: 2 * M, high: 2 * M, ask: [] });
+    expect(need(3, ['a', 2, 'inBudget'], ['b', 2])).toMatchObject({ low: 4 * M, high: 5 * M, ask: ['b'] });
+  });
+  it('đã để dành đủ tháng này: khoản góp trong ngân sách còn lại vẫn phải chừa', () => {
+    expect(need(0, ['a', 1, 'inBudget'])).toMatchObject({ covered: 0, uncovered: M, low: M });
   });
 });

@@ -84,3 +84,43 @@ export function delayFor(g: GoalState, today: ISODate, need: number, shortOn: IS
   const less = cut > 0 ? { [turn.date]: full - turn.amount + cut } : {};
   return { ok: true, date: turn.date, before: turn.amount, after: turn.amount - cut, reachBefore: reachDate(g, today), reachAfter: reachDate(g, today, less) };
 }
+
+/**
+ * Quan hệ giữa lịch góp và ngân sách Để dành, do người dùng chọn: `inBudget` = ngân sách đã gồm khoản góp này,
+ * `separate` = khoản riêng ngoài ngân sách. Bỏ trống = chưa chọn: không đoán, trả về hai đầu `low` / `high`.
+ */
+export type BudgetLink = 'inBudget' | 'separate';
+
+export interface SaveNeed {
+  /** Khoản góp đã nằm trong ngân sách Để dành còn lại. */
+  covered: number;
+  /** Khoản góp thuộc ngân sách nhưng ngân sách không đủ che: phải chừa thêm. */
+  uncovered: number;
+  /** Khoản góp riêng: chừa thêm đủ số. */
+  separate: number;
+  /** Tổng cần chừa nếu khoản chưa chọn quan hệ nằm trong / nằm ngoài ngân sách. Bằng nhau = chắc chắn. */
+  low: number;
+  high: number;
+  /** Mục tiêu chưa chọn quan hệ mà câu trả lời làm đổi tổng. */
+  ask: string[];
+}
+
+/** Cần chừa bao nhiêu trong một tháng cho Để dành và các lịch góp, không cộng trùng. `budgetLeft` = Để dành tháng đó còn thiếu. */
+export function saveNeed(budgetLeft: number, dues: { id: string; due: number; link?: BudgetLink }[]): SaveNeed {
+  const total = (l?: BudgetLink) => dues.filter((d) => d.link === l).reduce((a, d) => a + Math.max(0, d.due), 0);
+  const budget = Math.max(0, budgetLeft);
+  const inside = total('inBudget');
+  const separate = total('separate');
+  const unknown = total(undefined);
+  const extra = (v: number) => Math.max(0, v - budget);
+  const low = budget + extra(inside + unknown) + separate;
+  const high = budget + extra(inside) + separate + unknown;
+  return {
+    covered: Math.min(budget, inside),
+    uncovered: extra(inside),
+    separate,
+    low,
+    high,
+    ask: low === high ? [] : dues.filter((d) => !d.link && d.due > 0).map((d) => d.id),
+  };
+}
