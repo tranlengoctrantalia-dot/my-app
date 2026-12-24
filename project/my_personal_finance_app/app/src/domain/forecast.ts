@@ -261,10 +261,11 @@ export function balanceLevers(data: AppData, today: ISODate): Lever[] {
   return out;
 }
 
-/** Kỳ thẻ bị trừ của phương án hoàn về thẻ (kỳ đã chọn ở khoản gốc, không thì kỳ chứa ngày hoàn). */
+/** Kỳ thẻ bị trừ của phương án hoàn về thẻ: kỳ đã chọn ở khoản gốc; kỳ đó đến hạn trước ngày hoàn thì không kịp → kỳ chứa ngày hoàn. */
 export function leverPeriod(data: AppData, l: Lever): PeriodKey | undefined {
   if (l.key !== 'refund' || l.to !== 'card' || !l.cardId || !l.date) return undefined;
-  return l.period ?? periodOf(l.date, cardSettings(data, l.cardId).cutoffDay);
+  const cs = cardSettings(data, l.cardId);
+  return l.period && periodInfo(l.period, cs).due >= l.date ? l.period : periodOf(l.date, cs.cutoffDay);
 }
 
 /** Ngày tiền của phương án thật sự tác động: hoàn về thẻ → hạn của kỳ thẻ bị trừ (giảm số phải trả kỳ đó). */
@@ -284,7 +285,7 @@ export function simulate(data: AppData, today: ISODate, until: PeriodKey, levers
   for (const l of levers) {
     if (l.key === 'saving' || l.amount <= 0) continue;
     const d = leverDate(data, l);
-    if (!d) continue;
+    if (!d || (l.key === 'refund' && d < today)) continue;
     const date = d < today ? today : d;
     const period = leverPeriod(data, l);
     extra.push({

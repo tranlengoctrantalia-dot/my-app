@@ -690,7 +690,7 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
       : b.status === 'promised'
         ? tr(S.backSt.promised, { date: b.date ? dm(b.date) : '—' })
         : S.backSt[b.status === 'counted' ? 'counted' : b.status];
-  const backTone = (st: BackItem['status']) => (st === 'late' ? 'neg' : st === 'counted' || st === 'inBank' ? 'pos' : 'muted');
+  const backTone = (st: BackItem['status']) => (st === 'late' || st === 'check' || st === 'unsure' ? 'neg' : st === 'counted' || st === 'inBank' ? 'pos' : 'muted');
   const gapOut = gap?.after.filter((f) => f.out) ?? [];
   // Vì sao số thiếu khác số âm cuối tháng: nằm sau (i), không hiện chữ trên màn.
   const gapText =
@@ -788,6 +788,15 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
               </Info>
             </span>
           )}
+          {short.cover === 'review' && (
+            <span className="tag tag--warn">
+              {S.shortReview}
+              <Info>
+                {tr(S.shortReviewInfo, { amount: money(short.reviewRefund) })}
+                {requested}
+              </Info>
+            </span>
+          )}
           {short.cover === 'after' && (
             <span className="tag tag--neg">
               {S.shortAfter}
@@ -871,6 +880,7 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
                       {b.estimated && b.period ? ` · ${S.backEstimated}` : ''}
                     </small>
                     <small className={backTone(b.status)}>{backStatus(b, false)}</small>
+                    {!!b.unallocated && <small className="neg">{tr(L.refund.unallocated, { amount: money(b.unallocated) })}</small>}
                   </dt>
                   <dd className="num">{money(b.amount)}</dd>
                 </div>

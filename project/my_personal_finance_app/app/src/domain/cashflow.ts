@@ -151,9 +151,10 @@ const byDate = (a: Flow, b: Flow) => a.date.localeCompare(b.date) || rank(a) - r
 /** Dòng tiền của các khoản hoàn đã duyệt, có ngày (chưa giới hạn theo số phải trả của kỳ thẻ: xem `capCardRefunds`). */
 export const refundFlows = (data: AppData, today: ISODate): Flow[] =>
   refundBacks(data, today)
-    .filter((b) => b.status === 'counted' && b.date)
+    // Không kéo ngày đã qua về hôm nay: khoản chưa về không được coi là tiền hôm nay (Đợt 3d.6).
+    .filter((b) => b.status === 'counted' && !!b.date && b.date >= today)
     .map((b) => ({
-      date: b.date! < today ? today : b.date!,
+      date: b.date!,
       kind: 'refund' as const,
       label: b.tx.merchant,
       amount: b.amount,
@@ -221,7 +222,7 @@ export function cashflow(data: AppData, today: ISODate): Cashflow {
   const salary = sal.left > 0 ? { date: sal.flowDate, amount: sal.left } : undefined;
   if (salary) flows.push({ date: salary.date, kind: 'salary', label: '', amount: salary.amount, out: false });
   // Hoàn tiền ĐÃ DUYỆT, có ngày dự kiến chưa qua (Đợt 3d.5): về ví = tiền vào đúng ngày; về thẻ = giảm số phải trả ở hạn kỳ bị trừ.
-  // Chờ hoàn (chưa duyệt), quá ngày dự kiến, chưa rõ ngày, kỳ thẻ đã xác nhận số ngân hàng: không tính.
+  // Chờ hoàn (chưa duyệt), quá ngày dự kiến, chưa rõ ngày, kỳ đến hạn trước ngày hoàn, sao kê đã gồm / chưa rõ đã gồm: không tính.
   flows.push(...refundFlows(data, today));
   flows.splice(0, flows.length, ...capCardRefunds(flows));
   flows.sort(byDate);

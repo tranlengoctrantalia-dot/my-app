@@ -5,7 +5,7 @@
 import { PeriodCheckSheet, diffText } from './PeriodCheck';
 import { useState } from 'react';
 import { cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, todayISO } from '../domain/calc';
-import { refundsOpen, refundState } from '../domain/refund';
+import { refundBacks, refundsOpen, refundState, refundsUnsure } from '../domain/refund';
 import { RefundSheet } from './Refund';
 import { dm, money, uid } from '../domain/format';
 import { confirmHistory, creditAvailable, historyPayments, markPaidOutside, saveGoal, undoHistory, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
@@ -271,7 +271,10 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
   const [receiving, setReceiving] = useState<{ card: Account; who: Counterparty; owed: number; txs: Transaction[]; keep: boolean } | null>(null);
   const [paying, setPaying] = useState<CardReserve | null>(null);
   const [refunding, setRefunding] = useState<Transaction | null>(null);
-  const refunds = refundsOpen(data);
+  // Đang chờ + khoản đã về mà chưa rõ sao kê đã trừ chưa (Đợt 3d.6).
+  const unsure = refundsUnsure(data);
+  const refunds = [...refundsOpen(data), ...unsure];
+  const toCheck = new Set([...unsure.map((x) => x.id), ...refundBacks(data, today).filter((b) => b.status === 'check' || b.status === 'unsure').map((b) => b.tx.id)]);
   const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0 || !!r.card.history);
   if (!shown.length) return null;
   return (
@@ -481,13 +484,13 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                             <span>
                               <b>{x.merchant}</b>
                               <small>
-                                <span className={`tag${x.refund!.status === 'failed' ? ' tag--danger' : ' tag--warn'}`}>
-                                  {x.refund!.status === 'failed' ? L.refund.tagFailed : refundState(data, x) === 'partial' ? L.refund.tagPartial : x.refund!.approved ? L.refund.tagApproved : L.refund.tagPending}
+                                <span className={`tag${toCheck.has(x.id) || x.refund?.status === 'failed' ? ' tag--danger' : ' tag--warn'}`}>
+                                  {toCheck.has(x.id) ? L.refund.tagCheck : x.refund!.status === 'failed' ? L.refund.tagFailed : refundState(data, x) === 'partial' ? L.refund.tagPartial : x.refund!.approved ? L.refund.tagApproved : L.refund.tagPending}
                                 </span>{' '}
-                                {dm(x.refund!.date)}
+                                {dm(x.refund?.date ?? x.date)}
                               </small>
                             </span>
-                            <b>{money(x.refund!.amount)}</b>
+                            <b>{money(x.refund?.amount ?? -x.amount)}</b>
                           </button>
                         </li>
                       ))}

@@ -168,7 +168,14 @@ export function resolveDup(data: AppData, pair: { a: Transaction; b: Transaction
     if (!ks.length) keep = { ...keep, splits: ds, myShare: drop.myShare, counterparty: undefined, reimbursed: 0 };
     else keep = { ...keep, splits: mergeSplits(ks, ds), counterparty: undefined, reimbursed: 0 };
   }
-  if (!keep.refund && drop.refund) keep.refund = drop.refund;
+  if (!keep.refund && drop.refund) {
+    keep.refund = drop.refund;
+    // Kỳ ngân hàng trừ và câu trả lời về sao kê đi cùng khoản hoàn.
+    if (!keep.refundPeriod && drop.refundPeriod) {
+      keep.refundPeriod = drop.refundPeriod;
+      if (drop.refundStated) keep.refundStated = drop.refundStated;
+    }
+  }
   if (choice === 'merge') {
     if (!keep.ref && drop.ref) keep.ref = drop.ref;
     if (!keep.postedDate && drop.postedDate) keep.postedDate = drop.postedDate;

@@ -262,6 +262,8 @@ export interface Statement {
   transactions: Transaction[];
   /** Hoàn tiền về sau ngày chốt kỳ này, trước hạn trả: ngân hàng trừ vào số phải trả kỳ này (đã tính vào "đã trả"). */
   refundsAfter: number;
+  /** Hoàn đã về, gắn vào kỳ này nhưng chưa rõ số sao kê đã xác nhận có trừ chưa: không trừ thêm, cần kiểm tra (Đợt 3d.6). */
+  refundsUnsure: number;
 }
 
 /** Giao dịch thẻ nằm trong sao kê một kỳ (chưa xét hoàn tiền sau chốt). */
@@ -277,11 +279,27 @@ function statementInstallments(data: AppData, period: PeriodKey, creditIds: Set<
 }
 
 /**
+ * Khoản hoàn `tx` so với số sao kê kỳ `period` (Đợt 3d.6):
+ * `open` = kỳ chưa xác nhận số ngân hàng; `in` = người dùng xác nhận sao kê đã trừ khoản này (không trừ nữa);
+ * `out` = xác nhận sao kê chưa trừ (trừ một lần); `unsure` = có số ngân hàng nhưng chưa rõ đã trừ chưa (giữ nguyên số ngân hàng).
+ */
+export function refundOnStatement(data: AppData, tx: Transaction, cardId: string, period: PeriodKey): 'open' | 'in' | 'out' | 'unsure' {
+  const total = data.accounts.find((a) => a.id === cardId)?.confirmed?.[period];
+  if (total === undefined) return 'open';
+  const s = tx.refundStated;
+  if (!s || s.period !== period || s.total !== total) return 'unsure';
+  return s.included ? 'in' : 'out';
+}
+
+type LateRefund = { cardId: string; period: PeriodKey; amount: number; held?: 'in' | 'unsure' };
+
+/**
  * Hoàn tiền về thẻ sau ngày chốt kỳ trước, tới hạn trả kỳ đó, lúc kỳ đó còn nợ: ngân hàng trừ luôn vào số phải trả
  * kỳ trước (không nằm trong sao kê kỳ sau nữa). Trả về: id khoản hoàn → kỳ được trừ + số tiền được trừ.
+ * `held` = không trừ thêm vào kỳ đó: `in` sao kê đã gồm, `unsure` chưa rõ (Đợt 3d.6).
  */
-export function lateRefunds(data: AppData): Map<string, { cardId: string; period: PeriodKey; amount: number }> {
-  const out = new Map<string, { cardId: string; period: PeriodKey; amount: number }>();
+export function lateRefunds(data: AppData): Map<string, LateRefund> {
+  const out = new Map<string, LateRefund>();
   for (const card of data.accounts.filter((a) => a.kind === 'credit')) {
     const cs = cardSettings(data, card.id);
     const ids = new Set([card.id]);
@@ -296,11 +314,14 @@ export function lateRefunds(data: AppData): Map<string, { cardId: string; period
       const info = periodInfo(prev, cs);
       // Người dùng đã chọn kỳ (Đợt 2): theo đúng lựa chọn, không đoán.
       if (r.refundPeriod) {
-        if (r.refundPeriod === prev) {
-          out.set(r.id, { cardId: card.id, period: prev, amount: -r.amount });
-          movedIn.set(prev, (movedIn.get(prev) ?? 0) - r.amount);
-          movedOut.set(own, (movedOut.get(own) ?? 0) - r.amount);
-        }
+        const to = r.refundPeriod;
+        const on = refundOnStatement(data, r, card.id, to);
+        // Đúng kỳ chứa ngày hoàn: đã nằm trong số app tính / số ngân hàng, trừ khi người dùng nói sao kê chưa trừ.
+        if (to === own && on !== 'out') continue;
+        const held = on === 'in' || on === 'unsure' ? on : undefined;
+        out.set(r.id, { cardId: card.id, period: to, amount: -r.amount, ...(held ? { held } : {}) });
+        if (!held) movedIn.set(to, (movedIn.get(to) ?? 0) - r.amount);
+        movedOut.set(own, (movedOut.get(own) ?? 0) - r.amount);
         continue;
       }
       if (r.date > info.due || data.settings.cardSettled?.includes(`${card.id}:${prev}`)) continue;
@@ -340,7 +361,9 @@ export function statement(data: AppData, period: PeriodKey, accountId?: string):
   const purchases = sum(txs.filter((t) => t.amount > 0).map((t) => t.amount));
   const refunds = sum(txs.filter((t) => t.amount < 0).map((t) => t.amount + (late.get(t.id)?.amount ?? 0)));
   const installments = statementInstallments(data, period, creditIds);
-  const refundsAfter = sum([...late.values()].filter((x) => x.period === period && creditIds.has(x.cardId)).map((x) => x.amount));
+  const into = [...late.values()].filter((x) => x.period === period && creditIds.has(x.cardId));
+  const refundsAfter = sum(into.filter((x) => !x.held).map((x) => x.amount));
+  const refundsUnsure = sum(into.filter((x) => x.held === 'unsure').map((x) => x.amount));
   return {
     period,
     purchases,
@@ -349,6 +372,7 @@ export function statement(data: AppData, period: PeriodKey, accountId?: string):
     total: purchases + refunds + sum(installments.map((i) => i.amount)),
     transactions: txs,
     refundsAfter,
+    refundsUnsure,
   };
 }
 
@@ -540,7 +564,7 @@ export const historySettled = (data: AppData, cardId: string, period: PeriodKey)
 function computeCardPayments(data: AppData, cardId: string): Map<PeriodKey, number> {
   const out = new Map<PeriodKey, number>();
   // Tiền hoàn về sau ngày chốt mà ngân hàng trừ vào kỳ trước: tính như đã trả cho kỳ đó.
-  for (const x of lateRefunds(data).values()) if (x.cardId === cardId) out.set(x.period, (out.get(x.period) ?? 0) + x.amount);
+  for (const x of lateRefunds(data).values()) if (x.cardId === cardId && !x.held) out.set(x.period, (out.get(x.period) ?? 0) + x.amount);
   // Đã trả ở ngân hàng, không ghi trong app: tính là đã trả cho đúng kỳ đó (không đụng số sao kê, không trừ ví).
   const outside = data.accounts.find((a) => a.id === cardId)?.paidOutside ?? {};
   for (const [p, v] of Object.entries(outside)) if (v > 0) out.set(p, (out.get(p) ?? 0) + v);

@@ -1,8 +1,9 @@
 /** Hoàn tiền có trạng thái: Chờ hoàn → Đã duyệt → Đã về (một phần / đủ) / Không về (TASK-0021 Đợt 2, 3d.5). */
 import { useState } from 'react';
-import { cardSettings, periodInfo, periodOf, shiftPeriod, todayISO } from '../domain/calc';
+import { cardSettings, periodInfo, periodOf, refundOnStatement, shiftPeriod, todayISO } from '../domain/calc';
 import { dm, money } from '../domain/format';
-import { approveRefund, dropRefund, editArrived, refundLanding, refundLate, setRefundExpect, setRefundPeriod, refundArrived, refundCame, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
+import { moneyBack } from '../domain/home';
+import { approveRefund, dropRefund, editArrived, refundLanding, refundLate, setRefundExpect, setRefundPeriod, setRefundStated, stateOn, refundArrived, refundCame, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
 import { NewTip } from './WhatsNew';
 import type { Transaction } from '../domain/types';
 import { useStore } from '../store';
@@ -26,6 +27,8 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
   const [date, setDate] = useState(arrived ? tx.date : today);
   // Hoàn về thẻ: '' = để app tự đoán; còn lại = kỳ ngân hàng trừ.
   const [period, setPeriod] = useState(tx.refundPeriod ?? '');
+  // Đợt 3d.6: số sao kê đã xác nhận đã trừ khoản hoàn này chưa (undefined = chưa rõ).
+  const [included, setIncluded] = useState<boolean | undefined>(tx.refundStated?.included);
   const [expect, setExpect] = useState(tx.refund?.expect ?? '');
   const [approved, setApproved] = useState(!!tx.refund?.approved);
   const save = (...txs: Transaction[]) => {
@@ -39,6 +42,7 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
   const status = tx.refund?.status;
   // Đợt 3d.4: hoàn về ví hay trừ vào kỳ thẻ nào.
   const land = status === 'pending' ? refundLanding(data, tx, today) : undefined;
+  const totalOf = (card: string, p: string) => data.accounts.find((a) => a.id === card)?.confirmed?.[p];
   // Đợt 3d.5: không tự đoán kỳ khi chưa có ngày dự kiến / đã quá ngày; kỳ app đoán thì ghi "Ước tính".
   const landKnown = !!tx.refundPeriod || (!!tx.refund?.expect && tx.refund.expect >= today);
   const landing = !land
@@ -54,10 +58,33 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
   const pendCard = status === 'pending' && land?.to === 'card';
   const base = periodOf(tx.refund?.expect && tx.refund.expect >= today ? tx.refund.expect : today, cardSettings(data, tx.accountId).cutoffDay);
   const before = shiftPeriod(base, -1);
+  // Chỉ gợi ý kỳ có hạn từ ngày hoàn trở đi; kỳ đã chọn mà không kịp thì vẫn hiện để sửa (Đợt 3d.6).
+  const from = tx.refund?.expect && tx.refund.expect > today ? tx.refund.expect : today;
+  const early = pendCard && landKnown && !!tx.refund?.expect && land.due < tx.refund.expect;
+  const pendTotal = pendCard && landKnown && !early ? totalOf(tx.accountId, land.period) : undefined;
+  const pendOn = pendTotal !== undefined && land?.to === 'card' ? refundOnStatement(data, tx, tx.accountId, land.period) : 'open';
+  const spare = pendCard ? moneyBack(data, today).card.find((b) => b.txId === tx.id)?.unallocated : undefined;
+  // Khoản đã về: kỳ đang chọn trong form có số ngân hàng chưa.
+  const arrTotal = isCard && period ? totalOf(accountId, period) : undefined;
+  const askStatement = (total: number, value: boolean | undefined, pick: (v: boolean | undefined) => void) => (
+    <div className="field" data-refund-stated>
+      <span>
+        {t(F.stated, { total: money(total) })}
+        <Info>{F.statedInfo}</Info>
+      </span>
+      <div className="segmented segmented--wrap">
+        {([[true, F.statedYes], [false, F.statedNo], [undefined, F.statedUnsure]] as const).map(([v, label]) => (
+          <button key={label} type="button" aria-pressed={value === v} onClick={() => pick(v)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
   const choices = [
     ...new Set([
       ...(tx.refundPeriod ? [tx.refundPeriod] : []),
-      ...(periodInfo(before, cardSettings(data, tx.accountId)).due >= today ? [before] : []),
+      ...(periodInfo(before, cardSettings(data, tx.accountId)).due >= from ? [before] : []),
       base,
       shiftPeriod(base, 1),
     ]),
@@ -70,6 +97,17 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
           {status === 'pending' && tx.refund?.expect ? ` · ${t(F.expectLine, { date: dm(tx.refund.expect) })}` : ''}
           {status === 'pending' && refundLate(tx, today) ? ` · ${F.lateLine}` : ''}
           {status === 'pending' && landing ? ` · ${landing}` : ''}</p>}
+        {early && land?.to === 'card' && (
+          <p className="refund-status refund-status--failed">
+            <span className="tag tag--danger">{F.tagCheck}</span> {t(F.earlyLine, { due: dm(land.due), date: dm(tx.refund!.expect!) })}
+          </p>
+        )}
+        {!!spare && (
+          <p className="refund-status refund-status--pending">
+            {t(F.unallocated, { amount: money(spare) })}
+            <Info>{F.unallocatedInfo}</Info>
+          </p>
+        )}
         {!arrived && refundState(data, tx) === 'partial' && (
           <p className="refund-status refund-status--pending">
             <span className="tag tag--warn">{F.tagPartial}</span> {t(F.partialLine, { came: money(refundCame(data, tx)), left: money(tx.refund!.amount) })}
@@ -129,17 +167,25 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
               <Info>{F.landPeriodInfo}</Info>
             </span>
             <div className="segmented segmented--wrap">
-              <button type="button" aria-pressed={!tx.refundPeriod} onClick={() => dispatch({ type: 'upsertTx', tx: setRefundPeriod(tx, undefined) })}>
+              <button type="button" aria-pressed={!tx.refundPeriod} onClick={() => (setPeriod(''), setIncluded(undefined), dispatch({ type: 'upsertTx', tx: setRefundPeriod(tx, undefined) }))}>
                 {F.periodAuto}
               </button>
               {choices.map((p) => (
-                <button key={p} type="button" aria-pressed={tx.refundPeriod === p} onClick={() => dispatch({ type: 'upsertTx', tx: setRefundPeriod(tx, p) })}>
+                <button key={p} type="button" aria-pressed={tx.refundPeriod === p} onClick={() => (setPeriod(p), setIncluded(undefined), dispatch({ type: 'upsertTx', tx: setRefundPeriod(tx, p) }))}>
                   {t(F.periodDue, { date: dm(periodInfo(p, cardSettings(data, tx.accountId)).due) })}
                 </button>
               ))}
             </div>
           </div>
         )}
+        {pendTotal !== undefined &&
+          land?.to === 'card' &&
+          !arriving &&
+          askStatement(pendTotal, pendOn === 'in' ? true : pendOn === 'out' ? false : undefined, (v) => {
+            setPeriod(land.period);
+            setIncluded(v);
+            dispatch({ type: 'upsertTx', tx: setRefundStated(data, tx, land.period, v) });
+          })}
         {!status && !arrived && (
           <button className="btn btn--primary btn--block" disabled={amount <= 0} onClick={() => save(approveRefund(requestRefund(tx, amount, today, expect || undefined), approved, today))}>
             {F.request}
@@ -190,23 +236,23 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
                   <Info>{F.periodInfo}</Info>
                 </span>
                 <div className="segmented segmented--wrap">
-                  <button type="button" aria-pressed={period === ''} onClick={() => setPeriod('')}>
+                  <button type="button" aria-pressed={period === ''} onClick={() => (setPeriod(''), setIncluded(undefined))}>
                     {F.periodAuto}
                   </button>
-                  <button type="button" aria-pressed={period === prev} onClick={() => setPeriod(prev)}>
-                    {t(F.periodDue, { date: dm(periodInfo(prev, cs).due) })}
-                  </button>
-                  <button type="button" aria-pressed={period === own} onClick={() => setPeriod(own)}>
-                    {t(F.periodDue, { date: dm(periodInfo(own, cs).due) })}
-                  </button>
+                  {[...new Set([prev, own, ...(period ? [period] : [])])].sort().map((p) => (
+                    <button key={p} type="button" aria-pressed={period === p} onClick={() => (setPeriod(p), setIncluded(undefined))}>
+                      {t(F.periodDue, { date: dm(periodInfo(p, cs).due) })}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
+            {arrTotal !== undefined && askStatement(arrTotal, included, setIncluded)}
             <button
               className="btn btn--primary btn--block"
               disabled={amount <= 0}
               onClick={() => {
-                const opts = { date, accountId, amount, period: isCard && period ? period : undefined };
+                const opts = { date, accountId, amount, period: isCard && period ? period : undefined, stated: isCard && period ? stateOn(data, accountId, period, included) : undefined };
                 // Sửa khoản đã về: ghi đè đúng khoản đó, không tạo thêm (không trừ 2 lần).
                 if (arrived) save(editArrived(tx, orig, opts));
                 else save(...refundArrived(tx, opts));

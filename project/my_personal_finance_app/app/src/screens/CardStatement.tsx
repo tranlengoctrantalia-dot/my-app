@@ -196,6 +196,12 @@ export function CardStatement({
                 <dd>− {money(st.refundsAfter)}</dd>
               </div>
             )}
+            {st.refundsUnsure > 0 && (
+              <div>
+                <dt>{L.card.refundsUnsure}</dt>
+                <dd>{money(st.refundsUnsure)}</dd>
+              </div>
+            )}
             {paid - st.refundsAfter > 0 && (
               <div>
                 <dt>{L.card.paidLine}</dt>

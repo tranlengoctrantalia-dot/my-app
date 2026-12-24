@@ -6,7 +6,7 @@
  *   Đã về     → thành một khoản hoàn (số âm) vào đúng thẻ / ví nhận; thẻ thì chọn được trừ vào kỳ nào.
  *   Không về  → giữ cờ "không về" để nhắc người dùng xử lý.
  */
-import { cardSettings, periodInfo, periodOf } from './calc';
+import { cardSettings, periodInfo, periodOf, refundOnStatement } from './calc';
 import { uid } from './format';
 import type { AppData, ISODate, PeriodKey, Transaction } from './types';
 
@@ -25,12 +25,12 @@ export const setRefundExpect = (tx: Transaction, expect: ISODate | undefined): T
 export const refundFailed = (tx: Transaction): Transaction => (tx.refund ? { ...tx, refund: { ...tx.refund, status: 'failed' } } : tx);
 
 export const dropRefund = (tx: Transaction): Transaction => {
-  const { refund: _drop, ...rest } = tx;
+  const { refund: _drop, refundStated: _s, ...rest } = tx;
   return rest;
 };
 
 /** Tiền hoàn đã về: trả [khoản chi gốc (bỏ cờ chờ), khoản hoàn mới]. Phần mình được hoàn theo tỉ lệ phần mình của khoản gốc. */
-export function refundArrived(tx: Transaction, opts: { date: ISODate; accountId: string; amount?: number; period?: PeriodKey }): [Transaction, Transaction] {
+export function refundArrived(tx: Transaction, opts: { date: ISODate; accountId: string; amount?: number; period?: PeriodKey; stated?: Transaction['refundStated'] }): [Transaction, Transaction] {
   const amount = opts.amount ?? tx.refund?.amount ?? tx.amount;
   const mine = tx.amount ? Math.round((tx.myShare / tx.amount) * amount) : amount;
   const back: Transaction = {
@@ -44,20 +44,23 @@ export function refundArrived(tx: Transaction, opts: { date: ISODate; accountId:
     reimbursed: 0,
     refundOf: tx.id,
     ...(opts.period ? { refundPeriod: opts.period } : {}),
+    ...(opts.period && opts.stated ? { refundStated: opts.stated } : {}),
   };
   // Về ít hơn số đang chờ: Hoàn một phần, phần còn lại vẫn Chờ hoàn (Đợt 3d.2).
   const wait = tx.refund?.amount ?? 0;
   const rest = wait - amount;
-  const orig = tx.refund && rest > 0 ? { ...tx, refund: { ...tx.refund, amount: rest, status: 'pending' as const } } : dropRefund(tx);
+  // Câu trả lời "sao kê đã trừ chưa" là của phần vừa về, không áp cho phần còn chờ (Đợt 3d.6).
+  const { refundStated: _s, ...tx1 } = tx;
+  const orig = tx.refund && rest > 0 ? { ...tx1, refund: { ...tx.refund, amount: rest, status: 'pending' as const } } : dropRefund(tx);
   return [orig, back];
 }
 
 /** Sửa khoản hoàn đã về (số, ngày, nơi nhận, kỳ trừ): sửa đúng khoản hoàn đó, không tạo thêm. */
-export function editArrived(back: Transaction, orig: Transaction | undefined, opts: { date: ISODate; accountId: string; amount: number; period?: PeriodKey }): Transaction {
+export function editArrived(back: Transaction, orig: Transaction | undefined, opts: { date: ISODate; accountId: string; amount: number; period?: PeriodKey; stated?: Transaction['refundStated'] }): Transaction {
   const base = orig ?? { ...back, amount: -back.amount, myShare: -back.myShare };
   const mine = base.amount ? Math.round((base.myShare / base.amount) * opts.amount) : opts.amount;
-  const { refundPeriod: _p, ...rest } = back;
-  return { ...rest, date: opts.date, accountId: opts.accountId, amount: -opts.amount, myShare: -mine, ...(opts.period ? { refundPeriod: opts.period } : {}) };
+  const { refundPeriod: _p, refundStated: _s, ...rest } = back;
+  return { ...rest, date: opts.date, accountId: opts.accountId, amount: -opts.amount, myShare: -mine, ...(opts.period ? { refundPeriod: opts.period, ...(opts.stated ? { refundStated: opts.stated } : {}) } : {}) };
 }
 
 /** Bấm nhầm "Đã về": xoá khoản hoàn, khoản gốc quay lại Đang chờ. Trả [khoản gốc đã sửa, id khoản hoàn cần xoá]. */
@@ -76,9 +79,26 @@ export function approveRefund(tx: Transaction, on: boolean, today: ISODate): Tra
 
 /** Kỳ ngân hàng trừ khoản hoàn đang chờ (chọn tay; bỏ trống = app ước tính theo ngày dự kiến). */
 export function setRefundPeriod(tx: Transaction, period: PeriodKey | undefined): Transaction {
-  const { refundPeriod: _p, ...rest } = tx;
+  const { refundPeriod: _p, refundStated: _s, ...rest } = tx;
   return period ? { ...rest, refundPeriod: period } : rest;
 }
+
+/** Câu trả lời "số sao kê kỳ này đã trừ khoản hoàn chưa" (Đợt 3d.6). undefined = chưa rõ, hoặc kỳ chưa có số ngân hàng. */
+export function stateOn(data: AppData, cardId: string, period: PeriodKey, included: boolean | undefined): Transaction['refundStated'] {
+  const total = data.accounts.find((a) => a.id === cardId)?.confirmed?.[period];
+  return total === undefined || included === undefined ? undefined : { period, total, included };
+}
+
+/** Ghi câu trả lời cho khoản đang chờ (kèm chọn đúng kỳ đó). Chưa rõ = bỏ câu trả lời, giữ kỳ. Không đụng số sao kê. */
+export function setRefundStated(data: AppData, tx: Transaction, period: PeriodKey, included: boolean | undefined): Transaction {
+  const stated = stateOn(data, tx.accountId, period, included);
+  const next = setRefundPeriod(tx, period);
+  return stated ? { ...next, refundStated: stated } : next;
+}
+
+/** Khoản hoàn ĐÃ VỀ gắn vào kỳ có số ngân hàng mà chưa rõ sao kê đã trừ chưa: app chưa trừ, cần người dùng trả lời. */
+export const refundsUnsure = (data: AppData) =>
+  data.transactions.filter((t) => !t.cancelled && !t.kind && t.amount < 0 && !!t.refundPeriod && refundOnStatement(data, t, t.accountId, t.refundPeriod) === 'unsure');
 
 export type RefundState = 'pending' | 'approved' | 'partial' | 'done' | 'failed';
 
@@ -141,9 +161,11 @@ export function refundCover(data: AppData, tx: Transaction, today: ISODate, date
 /**
  * Trạng thái một khoản có thể về: `requested` = Chờ hoàn (chưa duyệt, không tính) · `counted` = đã duyệt, có ngày → đã tính vào dự báo ·
  * `undated` = chưa rõ ngày về · `late` = đã quá hẹn / quá ngày dự kiến · `promised` = có ngày hẹn (tiền ứng hộ, chưa tính vào kết luận) ·
- * `inBank` = về thẻ, kỳ đó đã xác nhận số ngân hàng → không trừ lần nữa.
+ * Đợt 3d.6: `inBank` = về thẻ, người dùng xác nhận sao kê đã trừ khoản này → không trừ lần nữa ·
+ * `unsure` = kỳ có số ngân hàng nhưng chưa rõ đã trừ chưa → giữ nguyên số ngân hàng, không trừ thêm ·
+ * `check` = kỳ đã chọn đến hạn trước ngày dự kiến hoàn → không thể giảm kỳ đó, không tính, cần chọn lại.
  */
-export type BackStatus = 'requested' | 'counted' | 'undated' | 'late' | 'promised' | 'inBank';
+export type BackStatus = 'requested' | 'counted' | 'undated' | 'late' | 'promised' | 'inBank' | 'unsure' | 'check';
 
 export interface RefundBack {
   tx: Transaction;
@@ -164,11 +186,12 @@ export function refundBacks(data: AppData, today: ISODate): RefundBack[] {
       const r = tx.refund!;
       const land = refundLanding(data, tx, today);
       const estimated = land.to === 'card' && !tx.refundPeriod;
-      const card = land.to === 'card' ? data.accounts.find((a) => a.id === tx.accountId) : undefined;
-      const inBank = land.to === 'card' && card?.confirmed?.[land.period] !== undefined;
+      const on = land.to === 'card' ? refundOnStatement(data, tx, tx.accountId, land.period) : 'open';
       const late = !!r.expect && r.expect < today;
-      const status: BackStatus = !r.approved ? 'requested' : late ? 'late' : !r.expect ? 'undated' : inBank ? 'inBank' : 'counted';
-      const date = r.expect && !late ? (land.to === 'card' ? land.due : r.expect) : undefined;
+      const early = land.to === 'card' && !!r.expect && land.due < r.expect;
+      const status: BackStatus =
+        on === 'in' ? 'inBank' : !r.approved ? 'requested' : late ? 'late' : !r.expect ? 'undated' : early ? 'check' : on === 'unsure' ? 'unsure' : 'counted';
+      const date = r.expect && !late && !early ? (land.to === 'card' ? land.due : r.expect) : undefined;
       return { tx, amount: r.amount, status, date, land, estimated };
     });
 }

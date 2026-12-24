@@ -95,6 +95,8 @@ export interface BackItem {
   period?: PeriodKey;
   /** Hoàn về thẻ lớn hơn số phải trả của kỳ: phần đã tính vào dự báo (phần còn lại là dư có trên thẻ). */
   used?: number;
+  /** Phần vượt số phải trả của kỳ: chưa phân bổ, chờ ngân hàng xác nhận. Không vào ví, không tự trừ kỳ sau (Đợt 3d.6). */
+  unallocated?: number;
   /** Kỳ thẻ là app ước tính. */
   estimated?: boolean;
 }
@@ -120,7 +122,7 @@ export function moneyBack(data: AppData, today: ISODate): { wallet: BackItem[]; 
       // Kỳ bị trừ: đã chọn tay, hoặc ước tính theo ngày dự kiến (chưa qua). Chưa rõ ngày / quá ngày dự kiến: không tự đoán kỳ (3d.5 P0-3).
       const known = !!b.tx.refundPeriod || (!!b.tx.refund?.expect && b.tx.refund.expect >= today);
       const got = used.get(b.tx.id) ?? 0;
-      card.push({ ...item, ...(b.status === 'counted' && got < b.amount ? { used: got } : {}), cardId: b.tx.accountId, ...(known ? { period: b.land.period, date: b.land.due, estimated: b.estimated } : { date: undefined }) });
+      card.push({ ...item, ...(b.status === 'counted' && got < b.amount ? { used: got, unallocated: b.amount - got } : {}), cardId: b.tx.accountId, ...(known ? { period: b.land.period, date: b.land.due, estimated: b.estimated } : { date: undefined }) });
     } else wallet.push(item);
   }
   return { wallet, card };
@@ -131,6 +133,7 @@ export function moneyBack(data: AppData, today: ISODate): { wallet: BackItem[]; 
  * - `kind`: `now` = thiếu ngay hôm nay, `later` = dự kiến thiếu vào `date`.
  * - `cover`: `timed` = tiền ứng hộ đã hẹn ngày + hoàn tiền chắc về trước ngày thiếu, đủ bù → "Thiếu tạm do chờ thu hồi";
  *   `undated` = thu hồi được thì đủ nhưng chưa rõ ngày → cảnh báo; `late` = chỉ đủ nếu tính cả khoản quá hẹn / hoàn quá ngày dự kiến;
+ *   `review` = chỉ đủ nếu tính cả khoản hoàn chưa rõ sao kê đã trừ chưa → cần kiểm tra (3d.6);
  *   `after` = thu hồi đủ nhưng hẹn về SAU ngày thiếu (vd. hẹn trả tháng sau, hoàn trừ vào kỳ thẻ sau) → ngày đó vẫn thiếu;
  *   `none` = vẫn thiếu dù thu hồi toàn bộ.
  * - Hoàn tiền (3d.5): Chờ hoàn (chưa duyệt) không bao giờ là nguồn bù (`requestedRefund`, chỉ để hiện). Đã duyệt + có ngày
@@ -142,7 +145,7 @@ export function shortKind(
   aside: Aside,
   data?: AppData,
 ):
-  | { kind: 'now' | 'later'; date: ISODate; amount: number; cover: 'timed' | 'undated' | 'late' | 'after' | 'none'; timedIn: number; possible: number; lateRefund: number; lateOwed: number; afterRefund: number; afterOwed: number; afterDate?: ISODate; requestedRefund: number; temporary: boolean }
+  | { kind: 'now' | 'later'; date: ISODate; amount: number; cover: 'timed' | 'undated' | 'late' | 'review' | 'after' | 'none'; reviewRefund: number; timedIn: number; possible: number; lateRefund: number; lateOwed: number; afterRefund: number; afterOwed: number; afterDate?: ISODate; requestedRefund: number; temporary: boolean }
   | undefined {
   const s = sp.shortage;
   if (!s) return undefined;
@@ -159,7 +162,9 @@ export function shortKind(
   const bySt = (f: (b: (typeof backs)[number]) => boolean) => sum(backs.filter(f).map((b) => b.amount));
   const refundUndated = data ? bySt((b) => b.status === 'undated') : 0;
   const lateRefund = bySt((b) => b.status === 'late');
-  const afterRefund = bySt((b) => b.status === 'counted' && !!b.date && b.date > s.date);
+  const afterRefund = bySt((b) => (b.status === 'counted' && !!b.date && b.date > s.date) || (b.status === 'check' && b.tx.refund!.expect! > s.date));
+  // Chưa rõ sao kê đã trừ chưa, kỳ đó kịp ngày thiếu: có thể bù, phải kiểm tra trước (3d.6).
+  const reviewRefund = bySt((b) => b.status === 'unsure' && !!b.date && b.date <= s.date);
   const requestedRefund = bySt((b) => b.status === 'requested');
   const timedIn = owedTimed;
   // Có thể về kịp: chắc về + chưa rõ ngày. Không gồm quá hẹn / quá ngày dự kiến, không gồm khoản về sau ngày thiếu.
@@ -172,9 +177,9 @@ export function shortKind(
     ...backs.filter((b) => b.status === 'counted' && !!b.date && b.date > s.date).map((b) => b.date!),
   ].sort()[0];
   const cover =
-    timedIn >= s.amount ? 'timed' : possible >= s.amount ? 'undated' : possible + late >= s.amount ? 'late' : possible + late + after >= s.amount ? 'after' : 'none';
+    timedIn >= s.amount ? 'timed' : possible >= s.amount ? 'undated' : possible + late >= s.amount ? 'late' : possible + late + reviewRefund >= s.amount ? 'review' : possible + late + reviewRefund + after >= s.amount ? 'after' : 'none';
   // Số thiếu ở ngày bắt đầu thiếu (cùng số với trang chủ).
-  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, cover, timedIn, possible, lateRefund, lateOwed: owedLate, afterRefund, afterOwed: owedAfter, afterDate, requestedRefund, temporary: cover === 'timed' };
+  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, cover, reviewRefund, timedIn, possible, lateRefund, lateOwed: owedLate, afterRefund, afterOwed: owedAfter, afterDate, requestedRefund, temporary: cover === 'timed' };
 }
 
 /**

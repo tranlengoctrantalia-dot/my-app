@@ -292,13 +292,13 @@ describe('P0-3 không giả định hôm nay · P0-4 kỳ thẻ ước tính', (
     expect(d.transactions).toHaveLength(n);
   });
 
-  it('sao kê kỳ bị trừ đã xác nhận số ngân hàng → "Sao kê đã gồm", không trừ lần nữa', () => {
+  it('sao kê kỳ bị trừ đã xác nhận số ngân hàng nhưng chưa trả lời → chưa rõ, không trừ, vẫn thử cân đối được (3d.6)', () => {
     let d = setup('2026-12-16');
     const p = periodOf('2026-12-16', 6);
     d = { ...d, accounts: d.accounts.map((a) => (a.id === 'a' ? { ...a, confirmed: { [p]: 0 } } : a)) };
-    expect(refundBacks(d, TODAY)[0].status).toBe('inBank');
+    expect(refundBacks(d, TODAY)[0].status).toBe('unsure');
     expect(cashflow(d, TODAY).flows.filter((f) => f.kind === 'refund')).toHaveLength(0);
-    expect(balanceLevers(d, TODAY).filter((l) => l.key === 'refund')).toHaveLength(0);
+    expect(balanceLevers(d, TODAY).filter((l) => l.key === 'refund')).toHaveLength(1);
   });
 
   it('đổi ngày dự kiến giữ trạng thái duyệt', () => {

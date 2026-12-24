@@ -164,6 +164,11 @@ export interface Transaction {
   refundOf?: string;
   /** Hoàn về thẻ: ngân hàng trừ vào kỳ nào (chọn tay). Bỏ trống = app tự đoán như cũ. */
   refundPeriod?: PeriodKey;
+  /**
+   * Người dùng đã xem sao kê kỳ `period` và trả lời: số ngân hàng `total` đã trừ khoản hoàn này chưa (Đợt 3d.6).
+   * Chỉ có hiệu lực khi số đã xác nhận vẫn đúng bằng `total`; đổi số sao kê thì hỏi lại.
+   */
+  refundStated?: { period: PeriodKey; total: number; included: boolean };
   /** Thẻ: kỳ sao kê thực tế của khoản này sau đối soát (ngân hàng chốt lệch ngày). Bỏ trống = theo ngày giao dịch + ngày chốt. */
   statementPeriod?: PeriodKey;
   /** Ngày hạch toán (ngân hàng ghi sổ), có thể sau ngày giao dịch. Chỉ để đối soát / nhận diện trùng. */
