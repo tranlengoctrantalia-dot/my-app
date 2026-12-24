@@ -175,7 +175,7 @@ export interface Transaction {
    */
   refundPastDue?: { period: PeriodKey; date: ISODate };
   /**
-   * Khoản hoàn từng khớp dòng sao kê nhưng đã mất khớp do sửa (Đợt 3d.6.3): tính theo ngày, không tự đoán sang kỳ khác,
+   * Khoản hoàn từng khớp dòng sao kê (hoặc đã chọn tay kỳ trừ) nhưng mất căn cứ đó do sửa / đổi nguồn tiền (Đợt 3d.6.3, 3d.6.4): tính theo ngày, không tự đoán sang kỳ khác,
    * nhắc xác nhận lại. Hết khi khớp lại, hoặc người dùng chọn kỳ / Tự động ở form Hoàn tiền.
    */
   refundRecheck?: true;

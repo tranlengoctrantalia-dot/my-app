@@ -265,18 +265,22 @@ function dropMatch(tx: Transaction): Transaction {
   return rest;
 }
 
-/** Khoản hoàn vừa mất khớp mà người dùng chưa tự chọn kỳ: nhắc xác nhận lại. */
-const askAgain = (before: Transaction, next: Transaction, onCard: boolean): Transaction =>
-  onCard && before.reconciled && next.amount < 0 && !next.kind && !next.refundPeriod ? { ...next, refundRecheck: true } : next;
-
 /**
- * Khoản chuyển sang nguồn tiền khác: mọi thông tin đối soát là của thẻ cũ, bỏ hết. Giữ mã giao dịch `ref` (định danh của ngân hàng).
- * `toCard` = nguồn mới là thẻ tín dụng: khoản hoàn đã khớp thì phải xác nhận lại trên thẻ mới.
+ * Khoản hoàn mất căn cứ kỳ trừ (mất khớp dòng sao kê, hoặc mất lựa chọn tay vì đổi nguồn tiền), hay vốn đang chờ xác nhận lại:
+ * nhắc đến khi người dùng tự chọn hoặc khớp lại. Không phụ thuộc nguồn mới là gì: ở ví / ngân hàng thì cờ nằm chờ
+ * (`refundChecks` chỉ báo ở thẻ tín dụng), chuyển về thẻ là báo lại (Đợt 3d.6.4).
  */
-export function dropCardMatch(tx: Transaction, toCard: boolean): Transaction {
+const askAgain = (before: Transaction, next: Transaction): Transaction =>
+  (before.reconciled || before.refundRecheck || before.refundPeriod) && next.amount < 0 && !next.kind && !next.refundPeriod && !next.reconciled ? { ...next, refundRecheck: true } : next;
+
+/** Bỏ mọi thông tin đối soát của thẻ cũ. Giữ mã giao dịch `ref` (định danh của ngân hàng). */
+function stripCard(tx: Transaction): Transaction {
   const { hold: _h, postedDate: _d, refundRecheck: _c, ...rest } = dropRefundPeriod(dropMatch(tx));
-  return askAgain(tx, rest, toCard);
+  return rest;
 }
+
+/** Khoản chuyển sang nguồn tiền khác mà không qua form (gộp nguồn): khoản hoàn mất căn cứ kỳ trừ thì phải xác nhận lại. */
+export const dropCardMatch = (tx: Transaction): Transaction => askAgain(tx, stripCard(tx));
 
 /** Ngày này còn được coi là cùng dòng sao kê đã khớp không (cùng mức lệch ngày mà đối soát chấp nhận). */
 export const nearLine = (reconciled: string, date: ISODate): boolean => !(days(date, reconciled.split('|')[1]) > DAY_SLACK);
@@ -290,30 +294,30 @@ export const nearLine = (reconciled: string, date: ISODate): boolean => !(days(d
  * - Mất khớp: lựa chọn tay còn hợp lệ thì giữ, không có thì nhắc xác nhận lại (`refundRecheck`, Đợt 3d.6.3).
  * `chosen` = người dùng vừa tự chọn kỳ / Tự động / trả lời trong form: đã xác nhận, không nhắc nữa.
  */
-export function keepMatch(data: AppData, before: Transaction | undefined, next0: Transaction, chosen = false): Transaction {
-  if (!before) return next0;
-  const { refundRecheck, ...plain } = next0;
-  let next: Transaction = refundRecheck && !chosen && !next0.refundPeriod && next0.amount < 0 ? next0 : plain;
-  const card = data.accounts.find((a) => a.id === next.accountId)?.kind === 'credit';
-  const lost = (t: Transaction) => (chosen ? dropMatch(t) : askAgain(before, dropMatch(t), card));
-  if (before.accountId !== next.accountId) {
+export function keepMatch(data: AppData, before: Transaction | undefined, next: Transaction, chosen = false): Transaction {
+  if (!before) return next;
+  const { refundRecheck: _c, ...plain } = next;
+  const out = settle(data, before, plain);
+  if (before.accountId !== next.accountId && chosen) {
     // Lựa chọn trong form là của thẻ mới (form đã xoá lựa chọn cũ khi đổi thẻ); các form khác không có lựa chọn nào để giữ.
-    const moved = dropCardMatch({ ...next, reconciled: before.reconciled }, card);
-    if (!chosen) return moved;
-    const { refundRecheck: _c, ...rest } = moved;
     const { refundPeriod, refundStated, refundPastDue } = next;
-    return { ...rest, ...(refundPeriod ? { refundPeriod } : {}), ...(refundStated ? { refundStated } : {}), ...(refundPastDue ? { refundPastDue } : {}) };
+    return { ...out, ...(refundPeriod ? { refundPeriod } : {}), ...(refundStated ? { refundStated } : {}), ...(refundPastDue ? { refundPastDue } : {}) };
   }
+  return chosen ? out : askAgain(before, out);
+}
+
+function settle(data: AppData, before: Transaction, next: Transaction): Transaction {
+  if (before.accountId !== next.accountId) return stripCard(next);
   if (before.amount !== next.amount && next.refundOf && next.refundStated?.included && next.refundStated === before.refundStated) {
     const { refundStated: _s, ...rest } = next;
     next = rest;
   }
   const p = matchedPeriod(before);
-  if (before.kind !== next.kind) return lost(next);
-  if (p ? before.amount !== next.amount : !next.statementPeriod) return p ? lost(next) : next;
-  if (p && next.amount < 0 && ((next.refundPeriod && next.refundPeriod !== p) || (next.refundStated?.period === p && !next.refundStated.included))) return lost(next);
+  if (before.kind !== next.kind) return dropMatch(next);
+  if (p ? before.amount !== next.amount : !next.statementPeriod) return p ? dropMatch(next) : next;
+  if (p && next.amount < 0 && ((next.refundPeriod && next.refundPeriod !== p) || (next.refundStated?.period === p && !next.refundStated.included))) return dropMatch(next);
   if (before.date === next.date) return next;
-  if (p ? !nearLine(before.reconciled!, next.date) : days(next.date, before.date) > DAY_SLACK) return lost(next);
+  if (p ? !nearLine(before.reconciled!, next.date) : days(next.date, before.date) > DAY_SLACK) return dropMatch(next);
   return p ? assignPeriod(data, next, p) : next;
 }
 

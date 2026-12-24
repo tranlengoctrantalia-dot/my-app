@@ -784,3 +784,115 @@ describe('Đợt 3d.6.3 phân biệt điều người dùng chọn và điều a
     expect(u.keep.reconciled).toBeUndefined();
   });
 });
+
+describe('Đợt 3d.6.4 P1-08 đổi nguồn tiền liên tiếp', () => {
+  const start = () => {
+    const d = base({}, {}, tx('mon', '2026-11-20', 4_000_000, 'a'), came('2026-12-15'));
+    matchJanuary(d);
+    seed(d);
+  };
+  const FORMS = [
+    ['form Hoàn tiền', (to: string) => (open('hoan'), setAccount(to), fireEvent.click(saveBtn()))],
+    [
+      'form Sổ chi',
+      (to: string) => {
+        openTx('hoan');
+        fireEvent.change([...document.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === to))!, { target: { value: to } });
+        fireEvent.click(screen.getAllByRole('button', { name: /^Lưu/ }).pop()!);
+      },
+    ],
+  ] as const;
+  const warned = () => refundChecks(now(), '2026-12-27').map((c) => [c.cardId, c.status]);
+
+  for (const [name, move] of FORMS) {
+    it(`${name}: thẻ A đã khớp → B → A: cảnh báo còn nguyên`, () => {
+      start();
+      move('b');
+      expect(back().refundRecheck).toBe(true);
+      expect(warned()).toEqual([['b', 'recheck']]);
+      move('a');
+      expect(back().refundRecheck).toBe(true);
+      expect(warned()).toEqual([['a', 'recheck']]);
+    });
+    it(`${name}: thẻ A đã khớp → ngân hàng → A: vẫn cảnh báo; lúc ở ngân hàng thì không báo thẻ`, () => {
+      start();
+      move('bank');
+      expect(warned()).toEqual([]);
+      move('a');
+      expect(warned()).toEqual([['a', 'recheck']]);
+    });
+    it(`${name}: A → B → ngân hàng → B → A, và sửa số tiền giữa chừng: cảnh báo không mất`, () => {
+      start();
+      for (const to of ['b', 'bank', 'b', 'a']) {
+        move(to);
+        expect(back().refundRecheck, to).toBe(true);
+        expect(warned(), to).toEqual(to === 'bank' ? [] : [[to, 'recheck']]);
+      }
+      openTx('hoan');
+      setAmount('700000');
+      fireEvent.click(screen.getAllByRole('button', { name: /^Lưu/ }).pop()!);
+      expect(back().amount).toBe(-700_000);
+      expect(warned()).toEqual([['a', 'recheck']]);
+    });
+  }
+
+  it('xác nhận hợp lệ trên thẻ B thì hết báo; chuyển tiếp sang A thì lựa chọn đó hết hiệu lực, báo lại', () => {
+    start();
+    FORMS[0][1]('b');
+    open('hoan');
+    press(/Kỳ hạn 05\/01/);
+    fireEvent.click(saveBtn());
+    expect(back()).toMatchObject({ accountId: 'b', refundPeriod: P12 });
+    expect(back().refundRecheck).toBeUndefined();
+    open('hoan');
+    setAccount('a');
+    expect(document.querySelector('[data-refund-lost]')).toBeTruthy();
+    fireEvent.click(saveBtn());
+    expect(back().refundPeriod).toBeUndefined();
+    expect(warned()).toEqual([['a', 'recheck']]);
+  });
+
+  it('A → B → A rồi khớp lại dòng sao kê, hoặc bấm Tự động: hết báo', () => {
+    for (const settle of [
+      () => {
+        const d = now();
+        matchJanuary(d);
+        seed(d);
+      },
+      () => {
+        open('hoan');
+        press('Tự động');
+        fireEvent.click(saveBtn());
+      },
+    ]) {
+      start();
+      FORMS[0][1]('b');
+      FORMS[0][1]('a');
+      settle();
+      expect(back().refundRecheck).toBeUndefined();
+      expect(warned()).toEqual([]);
+    }
+  });
+
+  it('gộp nguồn liên tiếp (A → ngân hàng → B): cảnh báo đi theo khoản hoàn; khoản mua không bị gắn cờ', () => {
+    start();
+    cleanup();
+    const Merge = () => {
+      const { dispatch } = useStore();
+      return (
+        <button
+          onClick={() => {
+            dispatch({ type: 'mergeAccount', from: 'a', to: 'bank' });
+            dispatch({ type: 'mergeAccount', from: 'bank', to: 'b' });
+          }}
+        >
+          gộp
+        </button>
+      );
+    };
+    render(<StoreProvider><Merge /></StoreProvider>);
+    press('gộp');
+    expect(warned()).toEqual([['b', 'recheck']]);
+    expect(now().transactions.find((t) => t.id === 'mon')!.refundRecheck).toBeUndefined();
+  });
+});

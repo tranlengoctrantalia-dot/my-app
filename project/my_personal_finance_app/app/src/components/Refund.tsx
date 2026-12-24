@@ -49,7 +49,7 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
   const fits = !!matchP && accountId === tx.accountId && amount === -tx.amount && !!date && nearLine(tx.reconciled!, date);
   const period = fits && !touched ? matchP! : pick;
   const included = fits && period === matchP && stated === undefined ? true : stated;
-  const lost = arrived && !touched && !pick && ((!!matchP && !fits) || !!tx.refundRecheck);
+  const lost = arrived && !touched && !pick && !fits && (!!matchP || !!tx.refundRecheck || !!tx.refundPeriod);
   const setAmount = (v: number) => {
     setAmount0(v);
     // "Đã trừ" là nói về số tiền cũ: đổi số tiền thì hỏi lại. "Chưa trừ" vẫn đúng.
