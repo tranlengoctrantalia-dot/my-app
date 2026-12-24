@@ -1,9 +1,9 @@
 /** Hoàn tiền có trạng thái: Chờ hoàn → Đã duyệt → Đã về (một phần / đủ) / Không về (TASK-0021 Đợt 2, 3d.5). */
 import { useState } from 'react';
-import { cardSettings, periodInfo, periodOf, refundOnStatement, shiftPeriod, todayISO } from '../domain/calc';
+import { cardSettings, periodInfo, periodOf, refundOnStatement, refundPastDue, shiftPeriod, todayISO } from '../domain/calc';
 import { dm, money } from '../domain/format';
 import { moneyBack } from '../domain/home';
-import { approveRefund, dropRefund, editArrived, refundLanding, refundLate, setRefundExpect, setRefundPeriod, setRefundStated, stateOn, refundArrived, refundCame, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
+import { approveRefund, dropRefund, editArrived, refundLanding, refundLate, setRefundExpect, setRefundPeriod, setRefundStated, stateOn, refundArrived, refundCame, refundChecks, refundFailed, refundState, requestRefund, undoArrived } from '../domain/refund';
 import { NewTip } from './WhatsNew';
 import type { Transaction } from '../domain/types';
 import { useStore } from '../store';
@@ -28,7 +28,18 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
   // Hoàn về thẻ: '' = để app tự đoán; còn lại = kỳ ngân hàng trừ.
   const [period, setPeriod] = useState(tx.refundPeriod ?? '');
   // Đợt 3d.6: số sao kê đã xác nhận đã trừ khoản hoàn này chưa (undefined = chưa rõ).
-  const [included, setIncluded] = useState<boolean | undefined>(tx.refundStated?.included);
+  // Lấy câu trả lời còn hiệu lực: đổi số sao kê rồi thì là chưa rõ (3d.6.1).
+  const [included, setIncluded] = useState<boolean | undefined>(() => {
+    const on = tx.refundPeriod ? refundOnStatement(data, tx, tx.accountId, tx.refundPeriod) : 'open';
+    return on === 'in' ? true : on === 'out' ? false : undefined;
+  });
+  // Đợt 3d.6.1: xác nhận ngân hàng vẫn trừ vào kỳ đã quá hạn lúc tiền về. Đổi thẻ / ngày / kỳ thì phải xác nhận lại.
+  const [pastDue, setPastDue] = useState(arrived && !!tx.refundPastDue && tx.refundPastDue.period === tx.refundPeriod && tx.refundPastDue.date === tx.date);
+  const pickPeriod = (p: string, v?: boolean) => {
+    setPeriod(p);
+    setIncluded(v);
+    setPastDue(false);
+  };
   const [expect, setExpect] = useState(tx.refund?.expect ?? '');
   const [approved, setApproved] = useState(!!tx.refund?.approved);
   const save = (...txs: Transaction[]) => {
@@ -65,7 +76,14 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
   const pendOn = pendTotal !== undefined && land?.to === 'card' ? refundOnStatement(data, tx, tx.accountId, land.period) : 'open';
   const spare = pendCard ? moneyBack(data, today).card.find((b) => b.txId === tx.id)?.unallocated : undefined;
   // Khoản đã về: kỳ đang chọn trong form có số ngân hàng chưa.
-  const arrTotal = isCard && period ? totalOf(accountId, period) : undefined;
+  // Để Tự động mà kỳ chứa ngày hoàn đã có số ngân hàng: cũng hỏi, trả lời thì chọn luôn kỳ đó (3d.6.1).
+  const askOn = period || own;
+  const arrTotal = isCard && date ? totalOf(accountId, askOn) : undefined;
+  const isPast = isCard && !!period && !!date && refundPastDue(data, { ...tx, date, refundPastDue: undefined }, accountId, period);
+  // Sao kê đã trừ / chưa rõ thì app không trừ thêm, khỏi xác nhận ngoại lệ.
+  const askPast = isPast && (arrTotal === undefined || included === false);
+  const badDate = !date || date > today;
+  const flagged = arrived ? refundChecks(data, today).find((c) => c.tx.id === tx.id) : undefined;
   const askStatement = (total: number, value: boolean | undefined, pick: (v: boolean | undefined) => void) => (
     <div className="field" data-refund-stated>
       <span>
@@ -106,6 +124,11 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
           <p className="refund-status refund-status--pending">
             {t(F.unallocated, { amount: money(spare) })}
             <Info>{F.unallocatedInfo}</Info>
+          </p>
+        )}
+        {flagged?.status === 'unsure' && (
+          <p className="refund-status refund-status--failed">
+            <span className="tag tag--danger">{F.tagCheck}</span>
           </p>
         )}
         {!arrived && refundState(data, tx) === 'partial' && (
@@ -217,7 +240,7 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
           <>
             <label className="field">
               <span>{F.to}</span>
-              <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+              <select value={accountId} onChange={(e) => (setAccountId(e.target.value), pickPeriod(''))}>
                 {data.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -227,7 +250,7 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
             </label>
             <label className="field">
               <span>{F.date}</span>
-              <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+              <input type="date" value={date} max={today} onChange={(e) => (setDate(e.target.value), setPastDue(false))} />
             </label>
             {isCard && (
               <div className="field">
@@ -236,23 +259,37 @@ export function RefundSheet({ tx: tx0, onClose }: { tx: Transaction; onClose: ()
                   <Info>{F.periodInfo}</Info>
                 </span>
                 <div className="segmented segmented--wrap">
-                  <button type="button" aria-pressed={period === ''} onClick={() => (setPeriod(''), setIncluded(undefined))}>
+                  <button type="button" aria-pressed={period === ''} onClick={() => pickPeriod('')}>
                     {F.periodAuto}
                   </button>
                   {[...new Set([prev, own, ...(period ? [period] : [])])].sort().map((p) => (
-                    <button key={p} type="button" aria-pressed={period === p} onClick={() => (setPeriod(p), setIncluded(undefined))}>
+                    <button key={p} type="button" aria-pressed={period === p} onClick={() => pickPeriod(p)}>
                       {t(F.periodDue, { date: dm(periodInfo(p, cs).due) })}
                     </button>
                   ))}
                 </div>
               </div>
             )}
-            {arrTotal !== undefined && askStatement(arrTotal, included, setIncluded)}
+            {arrTotal !== undefined && askStatement(arrTotal, included, (v) => pickPeriod(v === undefined ? period : askOn, v))}
+            {askPast && (
+              <>
+                <p className="refund-status refund-status--failed">
+                  <span className="tag tag--danger">{F.tagCheck}</span> {t(F.pastDueLine, { date: dm(date), due: dm(periodInfo(period, cs).due) })}
+                </p>
+                <label className="switch-row" data-refund-pastdue>
+                  <span>
+                    {F.pastDue}
+                    <Info>{F.pastDueInfo}</Info>
+                  </span>
+                  <input type="checkbox" checked={pastDue} onChange={(e) => setPastDue(e.target.checked)} />
+                </label>
+              </>
+            )}
             <button
               className="btn btn--primary btn--block"
-              disabled={amount <= 0}
+              disabled={amount <= 0 || badDate || (askPast && !pastDue)}
               onClick={() => {
-                const opts = { date, accountId, amount, period: isCard && period ? period : undefined, stated: isCard && period ? stateOn(data, accountId, period, included) : undefined };
+                const opts = { date, accountId, amount, period: isCard && period ? period : undefined, stated: isCard && period ? stateOn(data, accountId, period, included) : undefined, pastDue: askPast && pastDue };
                 // Sửa khoản đã về: ghi đè đúng khoản đó, không tạo thêm (không trừ 2 lần).
                 if (arrived) save(editArrived(tx, orig, opts));
                 else save(...refundArrived(tx, opts));

@@ -262,8 +262,6 @@ export interface Statement {
   transactions: Transaction[];
   /** Hoàn tiền về sau ngày chốt kỳ này, trước hạn trả: ngân hàng trừ vào số phải trả kỳ này (đã tính vào "đã trả"). */
   refundsAfter: number;
-  /** Hoàn đã về, gắn vào kỳ này nhưng chưa rõ số sao kê đã xác nhận có trừ chưa: không trừ thêm, cần kiểm tra (Đợt 3d.6). */
-  refundsUnsure: number;
 }
 
 /** Giao dịch thẻ nằm trong sao kê một kỳ (chưa xét hoàn tiền sau chốt). */
@@ -291,12 +289,21 @@ export function refundOnStatement(data: AppData, tx: Transaction, cardId: string
   return s.included ? 'in' : 'out';
 }
 
-type LateRefund = { cardId: string; period: PeriodKey; amount: number; held?: 'in' | 'unsure' };
+/**
+ * Tiền hoàn về ngày `date` sau hạn trả của kỳ `period`, và người dùng chưa xác nhận ngoại lệ (Đợt 3d.6.1):
+ * hạn đã qua trước lúc có tiền nên không được giảm nghĩa vụ của kỳ đó.
+ */
+export function refundPastDue(data: AppData, tx: Transaction, cardId: string, period: PeriodKey): boolean {
+  if (tx.date <= periodInfo(period, cardSettings(data, cardId)).due) return false;
+  return !(tx.refundPastDue?.period === period && tx.refundPastDue.date === tx.date);
+}
+
+type LateRefund = { cardId: string; period: PeriodKey; amount: number; held?: 'in' | 'unsure' | 'late' };
 
 /**
  * Hoàn tiền về thẻ sau ngày chốt kỳ trước, tới hạn trả kỳ đó, lúc kỳ đó còn nợ: ngân hàng trừ luôn vào số phải trả
  * kỳ trước (không nằm trong sao kê kỳ sau nữa). Trả về: id khoản hoàn → kỳ được trừ + số tiền được trừ.
- * `held` = không trừ thêm vào kỳ đó: `in` sao kê đã gồm, `unsure` chưa rõ (Đợt 3d.6).
+ * `held` = không trừ thêm vào kỳ đó: `in` sao kê đã gồm, `unsure` chưa rõ (Đợt 3d.6), `late` tiền về sau hạn kỳ đó mà chưa xác nhận ngoại lệ (3d.6.1).
  */
 export function lateRefunds(data: AppData): Map<string, LateRefund> {
   const out = new Map<string, LateRefund>();
@@ -318,7 +325,7 @@ export function lateRefunds(data: AppData): Map<string, LateRefund> {
         const on = refundOnStatement(data, r, card.id, to);
         // Đúng kỳ chứa ngày hoàn: đã nằm trong số app tính / số ngân hàng, trừ khi người dùng nói sao kê chưa trừ.
         if (to === own && on !== 'out') continue;
-        const held = on === 'in' || on === 'unsure' ? on : undefined;
+        const held = on === 'in' || on === 'unsure' ? on : refundPastDue(data, r, card.id, to) ? 'late' : undefined;
         out.set(r.id, { cardId: card.id, period: to, amount: -r.amount, ...(held ? { held } : {}) });
         if (!held) movedIn.set(to, (movedIn.get(to) ?? 0) - r.amount);
         movedOut.set(own, (movedOut.get(own) ?? 0) - r.amount);
@@ -363,7 +370,6 @@ export function statement(data: AppData, period: PeriodKey, accountId?: string):
   const installments = statementInstallments(data, period, creditIds);
   const into = [...late.values()].filter((x) => x.period === period && creditIds.has(x.cardId));
   const refundsAfter = sum(into.filter((x) => !x.held).map((x) => x.amount));
-  const refundsUnsure = sum(into.filter((x) => x.held === 'unsure').map((x) => x.amount));
   return {
     period,
     purchases,
@@ -372,7 +378,6 @@ export function statement(data: AppData, period: PeriodKey, accountId?: string):
     total: purchases + refunds + sum(installments.map((i) => i.amount)),
     transactions: txs,
     refundsAfter,
-    refundsUnsure,
   };
 }
 
@@ -552,7 +557,7 @@ export function periodOwed(data: AppData, cardId: string, period: PeriodKey): nu
 }
 
 /** Đánh dấu tay "đã trả xong" (bản cũ), hoặc nằm trong các kỳ người dùng xác nhận đã tất toán (`Account.history`). */
-const markedSettled = (data: AppData, cardId: string, period: PeriodKey) =>
+export const markedSettled = (data: AppData, cardId: string, period: PeriodKey) =>
   !!data.settings.cardSettled?.includes(`${cardId}:${period}`) || historySettled(data, cardId, period);
 
 /** Kỳ nằm trong phần lịch sử người dùng đã xác nhận tất toán. */

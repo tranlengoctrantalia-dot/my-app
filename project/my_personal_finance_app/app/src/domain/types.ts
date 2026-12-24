@@ -169,6 +169,11 @@ export interface Transaction {
    * Chỉ có hiệu lực khi số đã xác nhận vẫn đúng bằng `total`; đổi số sao kê thì hỏi lại.
    */
   refundStated?: { period: PeriodKey; total: number; included: boolean };
+  /**
+   * Ngoại lệ (Đợt 3d.6.1): người dùng xác nhận ngân hàng vẫn trừ khoản hoàn về ngày `date` vào kỳ `period` đã quá hạn trả.
+   * Chỉ có hiệu lực khi đúng cả kỳ lẫn ngày; đổi một trong hai thì phải xác nhận lại.
+   */
+  refundPastDue?: { period: PeriodKey; date: ISODate };
   /** Thẻ: kỳ sao kê thực tế của khoản này sau đối soát (ngân hàng chốt lệch ngày). Bỏ trống = theo ngày giao dịch + ngày chốt. */
   statementPeriod?: PeriodKey;
   /** Ngày hạch toán (ngân hàng ghi sổ), có thể sau ngày giao dịch. Chỉ để đối soát / nhận diện trùng. */

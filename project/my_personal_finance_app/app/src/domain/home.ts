@@ -5,7 +5,7 @@
 import { owedIncoming } from './advice';
 import { monthOf, salaryState, sum } from './calc';
 import { goalSaved } from './goals';
-import { refundBacks, refundPending, type BackStatus } from './refund';
+import { refundBacks, refundChecks, refundPending, type BackStatus } from './refund';
 import type { Cashflow, Flow, Shortage } from './cashflow';
 import { forecast } from './forecast';
 import type { CardReserve } from './reserve';
@@ -125,6 +125,9 @@ export function moneyBack(data: AppData, today: ISODate): { wallet: BackItem[]; 
       card.push({ ...item, ...(b.status === 'counted' && got < b.amount ? { used: got, unallocated: b.amount - got } : {}), cardId: b.tx.accountId, ...(known ? { period: b.land.period, date: b.land.due, estimated: b.estimated } : { date: undefined }) });
     } else wallet.push(item);
   }
+  // Đã về nhưng app chưa trừ vào kỳ nào (chưa rõ sao kê / về sau hạn): vẫn hiện để kiểm tra (Đợt 3d.6.1).
+  for (const c of refundChecks(data, today))
+    if (c.arrived) card.push({ key: `check:${c.tx.id}`, label: c.tx.merchant, amount: c.amount, status: c.status, txId: c.tx.id, cardId: c.cardId, period: c.period, date: c.due });
   return { wallet, card };
 }
 
@@ -164,7 +167,8 @@ export function shortKind(
   const lateRefund = bySt((b) => b.status === 'late');
   const afterRefund = bySt((b) => (b.status === 'counted' && !!b.date && b.date > s.date) || (b.status === 'check' && b.tx.refund!.expect! > s.date));
   // Chưa rõ sao kê đã trừ chưa, kỳ đó kịp ngày thiếu: có thể bù, phải kiểm tra trước (3d.6).
-  const reviewRefund = bySt((b) => b.status === 'unsure' && !!b.date && b.date <= s.date);
+  // Gồm cả khoản đã về mà app chưa trừ (3d.6.1).
+  const reviewRefund = bySt((b) => b.status === 'unsure' && !!b.date && b.date <= s.date) + (data ? sum(refundChecks(data, sp.today).filter((c) => c.arrived && c.due <= s.date).map((c) => c.amount)) : 0);
   const requestedRefund = bySt((b) => b.status === 'requested');
   const timedIn = owedTimed;
   // Có thể về kịp: chắc về + chưa rõ ngày. Không gồm quá hẹn / quá ngày dự kiến, không gồm khoản về sau ngày thiếu.

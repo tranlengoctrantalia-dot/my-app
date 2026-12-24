@@ -20,7 +20,7 @@ import { setupSteps } from '../domain/modules';
 import { Info, Sheet } from '../components/ui';
 import { NewTip } from '../components/WhatsNew';
 import { PayPlanSheet, flowName, forecastName } from '../components/PayPlan';
-import { refundBacks } from '../domain/refund';
+import { refundBacks, refundChecks } from '../domain/refund';
 import { cashflow, type Cashflow } from '../domain/cashflow';
 import { atLeastNext, forecast, shortToday } from '../domain/forecast';
 import { AssumedNote, ForecastSheet, ShortRows, Simulate } from '../components/Forecast';
@@ -592,7 +592,8 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
   // Hạn mức thẻ còn lại: hiện riêng, không bao giờ cộng vào tiền chi được.
   const creditLeft = cardReserves(data, today).reduce((a, r) => a + Math.max(0, creditAvailable(r) ?? 0), 0);
   // Đợt 3d.5: chỉ khoản chưa tính (Chờ hoàn, chưa rõ ngày, quá hẹn); Đã duyệt có ngày đã nằm trong dự báo.
-  const pendingRefund = refundBacks(data, todayISO()).filter((b) => b.status !== 'counted' && b.status !== 'inBank').reduce((a, b) => a + b.amount, 0);
+  const pendingRefund = refundBacks(data, todayISO()).filter((b) => b.status !== 'counted' && b.status !== 'inBank').reduce((a, b) => a + b.amount, 0)
+    + refundChecks(data, today).filter((c) => c.arrived).reduce((a, c) => a + c.amount, 0);
   const items: { key: string; title: string; sub: string; run?: () => void; tone?: string }[] = [];
   // Đầu sheet: nguyên nhân + số tiền cần cân đối; sau đó mới tới các hướng xử lý (kèm số tiền).
   // Cùng bộ dự báo với "Mua được không" (tới hết tháng sau): thiếu lần đầu và thiếu nhiều nhất tách riêng.

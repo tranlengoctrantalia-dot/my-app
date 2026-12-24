@@ -5,7 +5,7 @@
 import { PeriodCheckSheet, diffText } from './PeriodCheck';
 import { useState } from 'react';
 import { cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, todayISO } from '../domain/calc';
-import { refundBacks, refundsOpen, refundState, refundsUnsure } from '../domain/refund';
+import { refundChecks, refundsOpen, refundState } from '../domain/refund';
 import { RefundSheet } from './Refund';
 import { dm, money, uid } from '../domain/format';
 import { confirmHistory, creditAvailable, historyPayments, markPaidOutside, saveGoal, undoHistory, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
@@ -271,10 +271,10 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
   const [receiving, setReceiving] = useState<{ card: Account; who: Counterparty; owed: number; txs: Transaction[]; keep: boolean } | null>(null);
   const [paying, setPaying] = useState<CardReserve | null>(null);
   const [refunding, setRefunding] = useState<Transaction | null>(null);
-  // Đang chờ + khoản đã về mà chưa rõ sao kê đã trừ chưa (Đợt 3d.6).
-  const unsure = refundsUnsure(data);
-  const refunds = [...refundsOpen(data), ...unsure];
-  const toCheck = new Set([...unsure.map((x) => x.id), ...refundBacks(data, today).filter((b) => b.status === 'check' || b.status === 'unsure').map((b) => b.tx.id)]);
+  // Đang chờ + khoản đã về mà cần kiểm tra lại (Đợt 3d.6, 3d.6.1).
+  const checks = refundChecks(data, today);
+  const refunds = [...refundsOpen(data), ...checks.filter((c) => c.arrived).map((c) => c.tx)];
+  const toCheck = new Set(checks.map((c) => c.tx.id));
   const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0 || !!r.card.history);
   if (!shown.length) return null;
   return (

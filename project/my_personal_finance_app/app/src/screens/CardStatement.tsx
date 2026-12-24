@@ -18,6 +18,7 @@ import { InstallmentRow } from '../components/InstallmentRow';
 import { InstallmentChart } from '../components/InstallmentChart';
 import { showInstallments } from '../domain/modules';
 import { todayISO } from '../domain/calc';
+import { refundChecks } from '../domain/refund';
 
 export function CardStatement({
   period,
@@ -57,6 +58,8 @@ export function CardStatement({
   const toPay = sum(data.accounts.filter((a) => a.kind === 'credit' && (!accountId || a.id === accountId)).map((a) => periodLeft(data, a.id, period)));
   const settleKey = `${accountId}:${period}`;
   // Chỉ đánh dấu bằng tay (bản cũ) mới có nút bỏ; trả bằng nút "Đã trả thẻ" thì xóa khoản trả ở Sổ chi.
+  // Hoàn tiền cần kiểm tra của kỳ đang xem (cùng nguồn với danh sách theo dõi và Tổng quan).
+  const toCheck = sum(refundChecks(data, todayISO()).filter((c) => c.period === period && (all || c.cardId === accountId)).map((c) => c.amount));
   const settled = !!data.settings.cardSettled?.includes(settleKey);
   const setSettled = (on: boolean) => {
     const rest = (data.settings.cardSettled ?? []).filter((k) => k !== settleKey);
@@ -196,10 +199,13 @@ export function CardStatement({
                 <dd>− {money(st.refundsAfter)}</dd>
               </div>
             )}
-            {st.refundsUnsure > 0 && (
+            {toCheck > 0 && (
               <div>
-                <dt>{L.card.refundsUnsure}</dt>
-                <dd>{money(st.refundsUnsure)}</dd>
+                <dt>
+                  {L.card.refundsCheck}
+                  <Info>{L.card.refundsCheckInfo}</Info>
+                </dt>
+                <dd>{money(toCheck)}</dd>
               </div>
             )}
             {paid - st.refundsAfter > 0 && (

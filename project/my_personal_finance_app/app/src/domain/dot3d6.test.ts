@@ -5,7 +5,7 @@ import { accountBalance, cardCredit, periodLeft, periodOf, statement } from './c
 import { cashflow } from './cashflow';
 import { balanceLevers, cardDueIn, forecast, leverPeriod, simulate } from './forecast';
 import { homeAnswers, moneyAside, moneyBack, shortKind } from './home';
-import { approveRefund, editArrived, refundArrived, refundBacks, refundsUnsure, requestRefund, setRefundExpect, setRefundPeriod, setRefundStated, stateOn, undoArrived } from './refund';
+import { approveRefund, editArrived, refundArrived, refundBacks, refundChecks, requestRefund, setRefundExpect, setRefundPeriod, setRefundStated, stateOn, undoArrived } from './refund';
 import { keptFields } from './txkeep';
 import type { AppData, Transaction } from './types';
 
@@ -92,7 +92,7 @@ describe('R-1b khoản hoàn đã về không trừ hai lần vào số sao kê'
     const d = arrive(3_000_000, true);
     expect(periodLeft(d, 'a', P12)).toBe(3_000_000);
     expect(statement(d, P01, 'a').total).toBe(0);
-    expect(refundsUnsure(d)).toHaveLength(0);
+    expect(refundChecks(d, TODAY)).toHaveLength(0);
   });
   it('sao kê 4tr chưa trừ: còn 3tr', () => {
     expect(periodLeft(arrive(4_000_000, false), 'a', P12)).toBe(3_000_000);
@@ -100,9 +100,10 @@ describe('R-1b khoản hoàn đã về không trừ hai lần vào số sao kê'
   it('chưa rõ: giữ số ngân hàng, đưa vào danh sách cần kiểm tra, không trừ kỳ nào', () => {
     const d = arrive(3_000_000, undefined);
     expect(periodLeft(d, 'a', P12)).toBe(3_000_000);
-    expect(statement(d, P12, 'a')).toMatchObject({ refundsAfter: 0, refundsUnsure: 1_000_000 });
+    expect(statement(d, P12, 'a')).toMatchObject({ refundsAfter: 0 });
+    expect(refundChecks(d, TODAY)).toMatchObject([{ cardId: 'a', period: P12, amount: 1_000_000, status: 'unsure', arrived: true }]);
     expect(statement(d, P01, 'a').total).toBe(0);
-    expect(refundsUnsure(d)).toHaveLength(1);
+    expect(refundChecks(d, TODAY)).toHaveLength(1);
   });
   it('kỳ chưa xác nhận số: trừ một lần như cũ; xác nhận sau đó 3tr thì không trừ lần nữa', () => {
     const d = arrive(undefined, undefined);
@@ -120,7 +121,7 @@ describe('R-1b khoản hoàn đã về không trừ hai lần vào số sao kê'
     expect(keptFields(back, false, back.amount, 'a').refundStated).toEqual(back.refundStated);
     const e = put(d, editArrived(back, get(d, 'tra'), { date: TODAY, accountId: 'a', amount: 1_000_000, period: P12, stated: stateOn(d, 'a', P12, undefined) }));
     expect(e.transactions).toHaveLength(d.transactions.length);
-    expect(refundsUnsure(e)).toHaveLength(1);
+    expect(refundChecks(e, TODAY)).toHaveLength(1);
     const [orig, id] = undoArrived(back, get(d, 'tra'));
     expect(id).toBe(back.id);
     expect(orig.refund).toMatchObject({ amount: 1_000_000, status: 'pending' });
