@@ -75,6 +75,9 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
     const s = a.firstShort;
     const w = a.worstShort;
     if (r.reason === 'limit') line = t(B.limitLine, { card: cardName, amount: money(-(a.limitLeft ?? 0)), left: money(r.before.limitLeft ?? 0) });
+    else if (r.reason === 'source') line = t(B.sourceLine, { name: cardName, amount: money(-(a.sourceLeft ?? 0)), left: money(r.before.sourceLeft ?? 0) });
+    else if (r.reason === 'goal') line = t(B.goalLine, { amount: money(r.gap?.added ?? 0) });
+    else if (r.reason === 'srcUnknown') line = t(B.srcUnknownLine, { name: cardName });
     else if (r.reason === 'short' && s) {
       line = t(inst ? B.instShortLine : B.shortLine, {
         n: input.months ?? 0,
@@ -146,6 +149,13 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
               a: money(r.before.limitLeft ?? 0),
               b: money(r.after.limitLeft ?? 0),
               neg: true,
+            }
+          : (r.reason === 'source' || r.reason === 'goal') && r.before.sourceLeft !== undefined
+          ? {
+              label: t(B.rowSource, { name: cardName }),
+              a: money(r.before.sourceLeft),
+              b: money(r.after.sourceLeft ?? 0),
+              neg: (r.after.sourceLeft ?? 0) < 0,
             }
           : r.after.worstShort || r.before.worstShort
           ? {
@@ -332,6 +342,17 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
             <h3>{r.verdict === 'ok' ? B.ok : r.verdict === 'consider' ? B.consider : B.no}</h3>
             <p>{line}</p>
             {line2 && <p>{line2}</p>}
+            {r.gap && r.gap.had > 0 && r.gap.added > 0 && <p>{t(B.gapSplit, { had: money(r.gap.had), added: money(r.gap.added) })}</p>}
+            {r.shortByGoal && <p>{B.shortByGoal}</p>}
+            {r.switchTo && (
+              <div className="chips" data-buy-switch>
+                {r.switchTo.map((a) => (
+                  <button type="button" key={a.id} className="chip" onClick={() => setAccountId(a.id)}>
+                    {t(B.switchTo, { name: a.name })}
+                  </button>
+                ))}
+              </div>
+            )}
             {r.scenarios && (
               <dl className="buy-res__key" data-buy-scenarios>
                 {r.scenarios.map((x) => (

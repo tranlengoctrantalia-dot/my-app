@@ -186,6 +186,8 @@ export function capCardRefunds<T extends { kind: string; out: boolean; amount: n
 /** `held`: thử với số tiền mục tiêu khác (kịch bản chưa xác minh), không đổi dữ liệu. */
 export interface CashflowOptions {
   held?: number;
+  /** Cộng / trừ thêm vào tiền đang có: mua thử khi tiền lấy từ Cài đặt, không có ví nào để trừ (P0-10). */
+  cashDelta?: number;
 }
 
 export function cashflow(data: AppData, today: ISODate, opt: CashflowOptions = {}): Cashflow {
@@ -193,7 +195,7 @@ export function cashflow(data: AppData, today: ISODate, opt: CashflowOptions = {
   const monthEnd = monthRange(month).end;
   const daysLeft = days(today, monthEnd) + 1;
   const tracked = data.accounts.filter((a) => a.kind !== 'credit' && a.balanceAdjust !== undefined);
-  const cash = tracked.length ? sum(tracked.map((a) => accountBalance(data, a.id, today))) : data.settings.cashOnHand;
+  const cash = (tracked.length ? sum(tracked.map((a) => accountBalance(data, a.id, today))) : data.settings.cashOnHand) + (opt.cashDelta ?? 0);
   const r = budgetReport(data, month);
   const cat = new Map(data.categories.map((c) => [c.id, c]));
   const saveIds = new Set(data.categories.filter(isSaveCategory).map((c) => c.id));

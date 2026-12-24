@@ -92,7 +92,7 @@ export interface ForecastOptions extends CashflowOptions {
 }
 
 export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: ForecastOptions = {}): Forecast {
-  const sp = cashflow(data, today, { held: opt.held });
+  const sp = cashflow(data, today, { held: opt.held, cashDelta: opt.cashDelta });
   const month = monthOf(today);
   const cat = new Map(data.categories.map((c) => [c.id, c]));
   // Hoàn về thẻ: lấy lại số đủ rồi giới hạn sau khi có thêm các kỳ trả góp sau này.

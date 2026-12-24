@@ -249,7 +249,7 @@ export const L = {
   /* Mua được không? (TASK-0021 Đợt 3b) — chỉ giả lập, không lưu */
   buy: {
     title: 'Mua được không?',
-    info: 'App thử thêm khoản này vào dòng tiền, ngân sách, hạn mức chi tự đặt và hạn mức khả dụng ước tính của thẻ rồi so trước / sau. Không lưu gì. Hạn mức khả dụng trừ đủ tổng số tiền giao dịch (trả góp: cả gốc; quẹt hộ: cả phần người khác). Dự báo đi tới hết kỳ trả cuối (trả góp: hết các kỳ), gồm lương và chi cố định theo ngân sách từng tháng. Trả bằng thẻ: tiền ra khỏi tài khoản vào ngày đến hạn, nên số dư cuối tháng này chưa trừ mà khoản đến hạn tháng sau tăng. Ngân sách còn = phần ngân sách tháng chưa dùng; Số dư cuối tháng = tiền dự kiến còn lại sau mọi khoản. Hoàn tiền đang chờ và tiền người khác hẹn trả không được tính.',
+    info: 'App thử thêm khoản này vào dòng tiền, ngân sách, hạn mức chi tự đặt và hạn mức khả dụng ước tính của thẻ rồi so trước / sau. Không lưu gì. Trả bằng ví / tài khoản: phải đủ số dư ở đúng nguồn đã chọn cho cả khoản, kể cả phần ứng hộ; app không tự lấy ví khác hay tiền mục tiêu để bù. Hạn mức khả dụng trừ đủ tổng số tiền giao dịch (trả góp: cả gốc; quẹt hộ: cả phần người khác). Dự báo đi tới hết kỳ trả cuối (trả góp: hết các kỳ), gồm lương và chi cố định theo ngân sách từng tháng. Trả bằng thẻ: tiền ra khỏi tài khoản vào ngày đến hạn, nên số dư cuối tháng này chưa trừ mà khoản đến hạn tháng sau tăng. Ngân sách còn = phần ngân sách tháng chưa dùng; Số dư cuối tháng = tiền dự kiến còn lại sau mọi khoản. Hoàn tiền đang chờ và tiền người khác hẹn trả không được tính.',
     category: 'Danh mục',
     payWith: 'Trả bằng',
     mine: 'Phần mình chịu',
@@ -287,6 +287,14 @@ export const L = {
     catLine: 'Vượt ngân sách {cat} {amount}.',
     flexLine: 'Vượt ngân sách ăn tiêu tháng này {amount}.',
     savingLine: 'Đủ tiền khoản bắt buộc, nhưng chưa đủ để dành {amount}.',
+    // Nguồn trả không đủ / lấn tiền mục tiêu (P0-10)
+    sourceLine: '{name} thiếu {amount} (đang có {left}).',
+    goalLine: 'Cần đánh đổi {amount} tiền mục tiêu đang giữ. App không tự lấy.',
+    srcUnknownLine: 'Chưa nhập số dư {name} nên chưa biết có đủ trả không.',
+    gapSplit: 'Đã thiếu sẵn {had}, mua thêm thì thiếu thêm {added}.',
+    shortByGoal: 'Thiếu vì đang giữ tiền mục tiêu. App không tự lấy phần này để bù.',
+    switchTo: 'Trả bằng {name}',
+    rowSource: 'Số dư {name}',
     // Tiền mục tiêu chưa rõ nơi giữ làm đổi kết luận (P0-09)
     verifyLine: 'Chưa kết luận được: chưa rõ tiền của {goals} đang ở đâu. Vào Mục tiêu để xác minh.',
     ifOut: 'Nếu đã ra khỏi ví (giữ {amount})',
