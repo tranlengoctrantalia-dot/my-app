@@ -29,7 +29,9 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
   // Trần quẹt tự đặt cho từng thẻ (0 = không đặt).
   const [spendCap, setSpendCap] = useState(account?.spendCap ?? 0);
   const [creditLimit, setCreditLimit] = useState(account?.creditLimit ?? 0);
-  const used = account && data.transactions.some((t) => t.accountId === account.id || t.toAccountId === account.id);
+  // Ví đang giữ tiền mục tiêu cũng là đang dùng: xoá thì chuyển sang ví khác, không để mất phần giữ (P0-09).
+  const holds = account && (data.goals ?? []).some((g) => g.deposits.some((d) => d.at === account.id));
+  const used = account && (holds || data.transactions.some((t) => t.accountId === account.id || t.toAccountId === account.id));
   // Nguồn đang có giao dịch: xoá thì chuyển giao dịch sang nguồn khác.
   const others = data.accounts.filter((a) => a.id !== account?.id);
   const [moveTo, setMoveTo] = useState(others.find((a) => a.kind !== 'credit')?.id ?? others[0]?.id ?? '');
@@ -121,7 +123,7 @@ export function AccountForm({ account, cardOnly, onClose, onSaved }: { account?:
             onClick={() => {
               const target = others.find((a) => a.id === moveTo);
               if (used && target) {
-                if (confirm(t(T.confirmMergeAccount, { name: account.name, to: target.name }))) {
+                if (confirm([t(T.confirmMergeAccount, { name: account.name, to: target.name }), ...(holds ? [t(T.confirmMergeGoals, { name: account.name, to: target.name })] : [])].join(' '))) {
                   dispatch({ type: 'mergeAccount', from: account.id, to: target.id });
                   onClose();
                 }

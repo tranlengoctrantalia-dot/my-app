@@ -5,6 +5,7 @@
 import { owedIncoming } from './advice';
 import { monthOf, salaryState, sum } from './calc';
 import { goalSaved } from './goals';
+import { heldForGoals } from './goalMoney';
 import { refundBacks, refundChecks, refundPending, type BackStatus } from './refund';
 import type { Cashflow, Flow, Shortage } from './cashflow';
 import { forecast } from './forecast';
@@ -72,7 +73,8 @@ export interface Aside {
 
 export function moneyAside(data: AppData, today: ISODate): Aside {
   return {
-    fund: sum((data.goals ?? []).map(goalSaved)),
+    // Phần còn trong ví đã nằm ở dòng "Đã cất vào Mục tiêu": không hiện hai lần (P0-09).
+    fund: Math.max(0, sum((data.goals ?? []).map(goalSaved)) - heldForGoals(data, today).est),
     owed: sum(owedIncoming(data, today).map((x) => x.amount)),
     refund: refundPending(data),
   };

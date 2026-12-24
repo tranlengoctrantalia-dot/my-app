@@ -14,7 +14,7 @@
 import { cardSettings, installmentAmount, monthOf, monthRange, periodInfo, periodOf, salaryState, shiftPeriod, sum } from './calc';
 import { owedIncoming } from './advice';
 import { refundBacks } from './refund';
-import { capCardRefunds, cashflow, fixedDueDay, refundFlows, type Flow } from './cashflow';
+import { capCardRefunds, cashflow, fixedDueDay, refundFlows, type CashflowOptions, type Flow } from './cashflow';
 import { isSaveCategory } from './reserve';
 import { budgetOf } from './coach';
 import type { AppData, Installment, ISODate, PeriodKey } from './types';
@@ -82,7 +82,7 @@ function incomeOf(data: AppData, month: PeriodKey) {
   return sum((data.recurring ?? []).filter((r) => r.kind === 'income').map((r) => r.amount));
 }
 
-export interface ForecastOptions {
+export interface ForecastOptions extends CashflowOptions {
   /** Kịch bản: người đã hẹn trả lại tiền trả đúng hẹn. */
   withPromised?: boolean;
   /** Mô phỏng cân đối: các khoản tiền vào / ra giả định thêm (không ghi giao dịch). */
@@ -92,7 +92,7 @@ export interface ForecastOptions {
 }
 
 export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: ForecastOptions = {}): Forecast {
-  const sp = cashflow(data, today);
+  const sp = cashflow(data, today, { held: opt.held });
   const month = monthOf(today);
   const cat = new Map(data.categories.map((c) => [c.id, c]));
   // Hoàn về thẻ: lấy lại số đủ rồi giới hạn sau khi có thêm các kỳ trả góp sau này.

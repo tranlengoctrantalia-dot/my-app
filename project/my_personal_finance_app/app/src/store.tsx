@@ -122,6 +122,8 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
           .filter((t) => !(t.kind === 'transfer' && t.accountId === t.toAccountId)),
         recurring: s.recurring?.map((r) => (r.accountId === a.from ? { ...r, accountId: a.to } : r)),
         installments: s.installments.map((i) => (i.accountId === a.from ? { ...i, accountId: a.to } : i)),
+        // Tiền mục tiêu giữ ở ví bị gộp đi theo ví mới (P0-09).
+        ...(s.goals ? { goals: s.goals.map((g) => ({ ...g, deposits: g.deposits.map((d) => (d.at === a.from ? { ...d, at: a.to } : d)) })) } : {}),
       };
     }
     case 'upsertCategory':

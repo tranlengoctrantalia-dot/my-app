@@ -15,6 +15,7 @@ import { budgetReport, cardSettings, installmentAmount, installmentPayment, live
 import { cashflow, type Shortage } from './cashflow';
 import { atLeastNext, forecast, type ForecastMonth, type ShortPoint } from './forecast';
 import { budgetRoom } from './coach';
+import { goalsToVerify, heldForGoals } from './goalMoney';
 import { cardReserve, creditAvailable } from './reserve';
 import { showCards } from './modules';
 import type { Account, AppData, ISODate, PeriodKey, Transaction } from './types';
@@ -57,13 +58,27 @@ export interface BuySide {
   months: ForecastMonth[];
 }
 
-export type BuyReason = 'limit' | 'short' | 'shortWorse' | 'cap' | 'cat' | 'flex' | 'saving' | 'ok';
+export type BuyReason = 'limit' | 'short' | 'shortWorse' | 'cap' | 'cat' | 'flex' | 'saving' | 'verify' | 'ok';
+
+/** Kết luận nếu tiền mục tiêu chưa xác minh thật ra đã ra khỏi ví (`out`) / vẫn còn trong ví (`held`). */
+export interface BuyScenario {
+  where: 'out' | 'held';
+  /** Tiền mục tiêu giữ lại trong kịch bản này. */
+  held: number;
+  verdict: 'ok' | 'consider' | 'no';
+  reason: BuyReason;
+  after: BuySide;
+}
 
 export interface BuyResult {
   before: BuySide;
   after: BuySide;
   verdict: 'ok' | 'consider' | 'no';
   reason: BuyReason;
+  /** Có khi tiền mục tiêu chưa xác minh làm đổi kết luận (`reason` = 'verify'): đủ các kịch bản (P0-09). */
+  scenarios?: BuyScenario[];
+  /** Mục tiêu cần xác minh nơi giữ tiền. */
+  verify?: { id: string; name: string }[];
   /** Trả bằng thẻ tín dụng. */
   card: boolean;
   /** Hạn trả kỳ sao kê chứa khoản này (thẻ). */
@@ -153,8 +168,53 @@ export function withPurchase(data: AppData, today: ISODate, x: BuyInput): AppDat
   return { ...data, transactions: [...data.transactions, tx] };
 }
 
-function side(data: AppData, today: ISODate, x: BuyInput, until: PeriodKey): BuySide {
-  const sp = cashflow(data, today);
+/** Hạn mức tín dụng: ngân hàng giữ đủ tổng số tiền giao dịch (trả góp: cả gốc; quẹt hộ: cả phần người khác). */
+function limitOf(data: AppData, today: ISODate, x: BuyInput): number | undefined {
+  const acc = data.accounts.find((a) => a.id === x.accountId);
+  return acc?.kind === 'credit' ? creditAvailable(cardReserve(data, acc, today)) : undefined;
+}
+
+/** Một lần so trước / sau. `held` = số tiền mục tiêu giữ lại (bỏ trống = số app đang dùng). */
+function decide(data: AppData, sim: AppData, today: ISODate, x: BuyInput, until: PeriodKey, held?: number): { before: BuySide; after: BuySide; verdict: BuyResult['verdict']; reason: BuyReason } {
+  const before = side(data, today, x, until, held);
+  const after = side(sim, today, x, until, held);
+  const left = limitOf(data, today, x);
+  if (left !== undefined) {
+    before.limitLeft = left;
+    after.limitLeft = left - x.amount;
+  }
+  return { before, after, ...judge(before, after) };
+}
+
+function judge(before: BuySide, after: BuySide): { verdict: BuyResult['verdict']; reason: BuyReason } {
+  let verdict: BuyResult['verdict'] = 'ok';
+  let reason: BuyReason = 'ok';
+  // Đỏ: vượt hạn mức khả dụng → ngân hàng từ chối giao dịch, xét trước dòng tiền.
+  // Đỏ: bất kỳ ngày nào trong thời gian dự báo (trả góp: hết các kỳ) thiếu tiền khoản bắt buộc.
+  if (after.limitLeft !== undefined && after.limitLeft < 0) {
+    verdict = 'no';
+    reason = 'limit';
+  } else if (after.firstShort) {
+    verdict = 'no';
+    reason = before.firstShort ? 'shortWorse' : 'short';
+  } else if (after.capLeft !== undefined && after.capLeft < 0) {
+    verdict = 'consider';
+    reason = 'cap';
+  } else if (after.catLeft !== undefined && after.catLeft < 0) {
+    verdict = 'consider';
+    reason = 'cat';
+  } else if (after.flexLeft !== undefined && after.flexLeft < 0) {
+    verdict = 'consider';
+    reason = 'flex';
+  } else if (after.savingShort && !before.savingShort) {
+    verdict = 'consider';
+    reason = 'saving';
+  }
+  return { verdict, reason };
+}
+
+function side(data: AppData, today: ISODate, x: BuyInput, until: PeriodKey, held?: number): BuySide {
+  const sp = cashflow(data, today, { held });
   const month = monthOf(today);
   const r = budgetReport(data, month);
   const row = r.rows.find((y) => y.categoryId === x.categoryId);
@@ -164,9 +224,9 @@ function side(data: AppData, today: ISODate, x: BuyInput, until: PeriodKey): Buy
     const run = statement(data, periodOf(today, cardSettings(data, acc.id).cutoffDay), acc.id);
     capLeft = acc.spendCap - (run.purchases + run.refunds);
   }
-  const fc = forecast(data, today, until);
+  const fc = forecast(data, today, until, { held });
   const next = shiftPeriod(month, 1);
-  const promised = sp.promised.length ? forecast(data, today, until, { withPromised: true }).firstShort : fc.firstShort;
+  const promised = sp.promised.length ? forecast(data, today, until, { withPromised: true, held }).firstShort : fc.firstShort;
   return {
     spendable: Math.max(0, sp.amount),
     firstShort: fc.firstShort,
@@ -192,8 +252,24 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
   // Dự báo đủ dài để thấy kỳ trả cuối cùng của khoản mua (trả góp: hết thời hạn), tối thiểu tới hết tháng sau.
   const instTerm = card && x.months && x.months > 1 && cs && period ? periodInfo(shiftPeriod(period, x.months - 1), cs).due : undefined;
   const until = atLeastNext(today, instTerm ?? due);
-  const before = side(data, today, x, until);
-  const after = side(sim, today, x, until);
+  const main = decide(data, sim, today, x, until);
+  const { before, after } = main;
+  let { verdict, reason } = main;
+  // Tiền mục tiêu chưa xác minh: thử cả hai đầu. Khác kết luận thì không chốt một câu (P0-09).
+  const h = heldForGoals(data, today);
+  let scenarios: BuyScenario[] | undefined;
+  if (h.low !== h.high) {
+    const both = (['out', 'held'] as const).map((where) => {
+      const held = where === 'out' ? h.low : h.high;
+      const { verdict, reason, after } = decide(data, sim, today, x, until, held);
+      return { where, held, verdict, reason, after };
+    });
+    if (both[0].verdict !== both[1].verdict || (both[0].verdict === 'consider' && both[0].reason !== both[1].reason)) {
+      scenarios = both;
+      verdict = 'consider';
+      reason = 'verify';
+    }
+  }
 
   let monthly: BuyResult['monthly'];
   const inst = sim.installments.find((i) => i.id === BUY_ID);
@@ -214,39 +290,6 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
     });
   }
 
-  // Hạn mức tín dụng: ngân hàng giữ đủ tổng số tiền giao dịch (trả góp: cả gốc; quẹt hộ: cả phần người khác).
-  const acc = data.accounts.find((a) => a.id === x.accountId);
-  if (card && acc) {
-    const left = creditAvailable(cardReserve(data, acc, today));
-    if (left !== undefined) {
-      before.limitLeft = left;
-      after.limitLeft = left - x.amount;
-    }
-  }
-
-  let verdict: BuyResult['verdict'] = 'ok';
-  let reason: BuyReason = 'ok';
-  // Đỏ: vượt hạn mức khả dụng → ngân hàng từ chối giao dịch, xét trước dòng tiền.
-  // Đỏ: bất kỳ ngày nào trong thời gian dự báo (trả góp: hết các kỳ) thiếu tiền khoản bắt buộc.
-  if (after.limitLeft !== undefined && after.limitLeft < 0) {
-    verdict = 'no';
-    reason = 'limit';
-  } else if (after.firstShort) {
-    verdict = 'no';
-    reason = before.firstShort ? 'shortWorse' : 'short';
-  } else if (after.capLeft !== undefined && after.capLeft < 0) {
-    verdict = 'consider';
-    reason = 'cap';
-  } else if (after.catLeft !== undefined && after.catLeft < 0) {
-    verdict = 'consider';
-    reason = 'cat';
-  } else if (after.flexLeft !== undefined && after.flexLeft < 0) {
-    verdict = 'consider';
-    reason = 'flex';
-  } else if (after.savingShort && !before.savingShort) {
-    verdict = 'consider';
-    reason = 'saving';
-  }
   const pace = card && x.months && x.months > 1 ? undefined : dayPace(data, today, x.categoryId, Math.min(x.amount, x.myShare ?? x.amount));
   const added: BuyAdded =
     monthly && monthly.length
@@ -254,5 +297,5 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
       : card && due
         ? { kind: 'card', amount: x.amount, due }
         : { kind: 'cash', amount: x.amount };
-  return { before, after, verdict, reason, card, due, monthly, until, pace: pace && pace.over > 0 ? pace : undefined, added };
+  return { before, after, verdict, reason, ...(scenarios ? { scenarios, verify: goalsToVerify(data, h).map((g) => ({ id: g.id, name: g.name })) } : {}), card, due, monthly, until, pace: pace && pace.over > 0 ? pace : undefined, added };
 }

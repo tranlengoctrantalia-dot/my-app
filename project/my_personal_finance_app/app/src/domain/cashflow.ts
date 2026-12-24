@@ -16,6 +16,7 @@
  * một lần (chừa), trả thẻ là chuyển tiền (không phải chi) → không tính trùng.
  */
 import { budgetReport, live, salaryState, monthOf, monthRange, sum, accountBalance } from './calc';
+import { heldForGoals, type HeldMoney } from './goalMoney';
 import { cardReserves, isSaveCategory, saveGoal, type CardReserve } from './reserve';
 import { refundBacks } from './refund';
 import { splitsOf } from './split';
@@ -80,8 +81,10 @@ export interface Cashflow {
   overdue: number;
   /** Để dành tháng này còn thiếu. */
   saving: number;
-  /** Đã bỏ vào Mục tiêu mà chưa trừ ví: vẫn nằm trong ví nhưng đã cất riêng. */
+  /** Tiền mục tiêu còn nằm trong ví (P0-09). */
   setAway: number;
+  /** Chi tiết: phần chắc chắn / ước tính, ví nào giữ, chỗ lệch với số dư. */
+  held: HeldMoney;
   /** Tiền rảnh = tiền đang có − cố định − thẻ − để dành − đã cất. */
   free: number;
   /** Ngân sách ăn tiêu còn lại tháng này (undefined = chưa đặt). */
@@ -180,7 +183,12 @@ export function capCardRefunds<T extends { kind: string; out: boolean; amount: n
   });
 }
 
-export function cashflow(data: AppData, today: ISODate): Cashflow {
+/** `held`: thử với số tiền mục tiêu khác (kịch bản chưa xác minh), không đổi dữ liệu. */
+export interface CashflowOptions {
+  held?: number;
+}
+
+export function cashflow(data: AppData, today: ISODate, opt: CashflowOptions = {}): Cashflow {
   const month = monthOf(today);
   const monthEnd = monthRange(month).end;
   const daysLeft = days(today, monthEnd) + 1;
@@ -227,10 +235,9 @@ export function cashflow(data: AppData, today: ISODate): Cashflow {
   flows.splice(0, flows.length, ...capCardRefunds(flows));
   flows.sort(byDate);
 
-  // Đã bỏ vào Mục tiêu (không phải tiền có từ trước) mà không có giao dịch trừ ví tương ứng: vẫn trong ví nhưng đã cất riêng.
-  const deposited = sum((data.goals ?? []).flatMap((g) => g.deposits.filter((d) => !d.opening && monthOf(d.date) === month && d.date <= today).map((d) => d.amount)));
-  const savedByTx = sum(live(data).filter((t) => !t.kind && saveIds.has(t.categoryId) && monthOf(t.date) === month && t.accountId).map((t) => t.myShare));
-  const setAway = Math.max(0, deposited - savedByTx);
+  // Tiền mục tiêu còn nằm trong ví, giữ qua các tháng tới khi rút (P0-09).
+  const held = heldForGoals(data, today);
+  const setAway = opt.held ?? held.est;
   const saving = goal.missing;
   const free = cash - fixed - cards - saving - setAway;
 
@@ -272,6 +279,7 @@ export function cashflow(data: AppData, today: ISODate): Cashflow {
     overdue,
     saving,
     setAway,
+    held,
     free,
     budgetLeft,
     amount,

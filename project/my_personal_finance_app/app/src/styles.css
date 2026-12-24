@@ -3851,6 +3851,12 @@ body:has(.pick-bar) .bot {
 .deposit-row small {
   color: var(--muted);
 }
+.deposit-row select {
+  max-width: 100%;
+}
+.deposit-row .deposit-row__state {
+  color: var(--warn);
+}
 .deposit-row__opening {
   white-space: nowrap;
   display: flex;

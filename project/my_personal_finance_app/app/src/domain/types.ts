@@ -308,7 +308,17 @@ export interface Goal {
   /** Hạn muốn đạt (để tính mỗi tháng cần để dành bao nhiêu). */
   deadline?: ISODate;
   /** Các lần bỏ tiền vào (số âm = rút ra). `opening` = tiền có từ trước: không tính vào tháng nào. */
-  deposits: { date: ISODate; amount: number; opening?: boolean }[];
+  deposits: GoalDeposit[];
+}
+
+export interface GoalDeposit {
+  date: ISODate;
+  amount: number;
+  opening?: boolean;
+  /** Tiền đang ở đâu (P0-09): id ví / tài khoản, hoặc 'out' = ngoài các ví app đang cộng. Bỏ trống = chưa rõ. Số âm: rút từ đâu. */
+  at?: string;
+  /** `at: 'out'`: giao dịch đã trừ ví cho lần góp này, do người dùng chọn. */
+  txId?: string;
 }
 
 /** Nhắc nhở / thông báo (lưu theo dữ liệu, đồng bộ cùng sao lưu). */

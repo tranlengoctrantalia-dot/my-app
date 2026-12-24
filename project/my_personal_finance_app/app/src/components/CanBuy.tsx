@@ -108,6 +108,7 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
     else if (r.reason === 'cat') line = t(B.catLine, { cat: catName, amount: money(-(a.catLeft ?? 0)) });
     else if (r.reason === 'flex') line = t(B.flexLine, { amount: money(-(a.flexLeft ?? 0)) });
     else if (r.reason === 'saving') line = t(B.savingLine, { amount: money(a.savingShort?.amount ?? 0) });
+    else if (r.reason === 'verify') line = t(B.verifyLine, { goals: r.verify!.map((g) => g.name).join(', ') });
     else line = t(B.okLine, { amount: money(a.spendable) });
   }
   const promisedHelps = r?.verdict === 'no' && r.after.ifPromisedShort === undefined;
@@ -331,6 +332,18 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
             <h3>{r.verdict === 'ok' ? B.ok : r.verdict === 'consider' ? B.consider : B.no}</h3>
             <p>{line}</p>
             {line2 && <p>{line2}</p>}
+            {r.scenarios && (
+              <dl className="buy-res__key" data-buy-scenarios>
+                {r.scenarios.map((x) => (
+                  <div key={x.where}>
+                    <dt>{t(x.where === 'out' ? B.ifOut : B.ifHeld, { amount: money(x.held) })}</dt>
+                    <dd>
+                      <b className={x.verdict === 'no' ? 'neg' : ''}>{x.verdict === 'ok' ? B.ok : x.verdict === 'consider' ? B.consider : B.no}</b>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <p className="buy-res__added">{added}</p>
             {salaryNote && <p className="muted">{t(B.noSalary, { m: Number(monthOf(today).slice(5, 7)) })}</p>}
             {r.pace && (

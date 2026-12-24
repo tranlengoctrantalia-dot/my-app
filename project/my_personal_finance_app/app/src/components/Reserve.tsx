@@ -26,6 +26,7 @@ const month2 = (p: string) => String(Number(p.slice(5, 7)));
 /* ---------- Bảng cách tính "Còn tiêu được" ---------- */
 
 export function SpendSheet({ sp, onClose, onBudget, onCards, onPlan }: { sp: Spendable; onClose: () => void; onBudget: () => void; onCards: () => void; onPlan?: () => void }) {
+  const { accounts } = useStore().data;
   const row = (label: string, amount: number, minus = false, cls = '') => (
     <div className={cls}>
       <dt>{label}</dt>
@@ -60,7 +61,13 @@ export function SpendSheet({ sp, onClose, onBudget, onCards, onPlan }: { sp: Spe
         {sp.fixed > 0 && group(R.fixed, sp.fixed, of('fixed'))}
         {sp.cards > 0 && group(R.cards, sp.cards, cardItems)}
         {sp.saving > 0 && group(R.saving, sp.saving, of('saving'))}
-        {sp.setAway > 0 && row(R.setAway, sp.setAway, true)}
+        {sp.setAway > 0 && row(sp.held.low < sp.held.est ? `${R.setAway} · ${R.setAwayEst}` : R.setAway, sp.setAway, true)}
+        {sp.held.over.map((o) => (
+          <div key={o.accountId ?? ''} className="neg" data-goal-over>
+            <dt>{t(R.setAwayOver, { name: accounts.find((a) => a.id === o.accountId)?.name ?? R.allWallets })}</dt>
+            <dd>{money(o.missing)}</dd>
+          </div>
+        ))}
         <div className="ledger__subtotal">
           <dt>
             {R.free}

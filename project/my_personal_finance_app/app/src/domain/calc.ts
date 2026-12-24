@@ -1,7 +1,7 @@
 import { personName, splitsOf, unloggedPaid } from './split';
 import { L } from '../labels';
 import { fold } from '../ai/redact';
-import type { Account, AppData, Budget, ISODate, Installment, PaidEntry, PeriodKey, Recurring, Settings, Transaction } from './types';
+import type { Account, AppData, Budget, GoalDeposit, ISODate, Installment, PaidEntry, PeriodKey, Recurring, Settings, Transaction } from './types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const periodKey = (y: number, m: number): PeriodKey => `${y}-${pad(m)}`;
@@ -463,13 +463,62 @@ export function spentTxs(data: AppData, period: PeriodKey, categoryId: string): 
 /** Danh mục tiết kiệm (cố định): bỏ tiền vào Mục tiêu cũng là đã đóng tiết kiệm. */
 const isSavingCategory = (c: { id: string; name: string; kind: string }) => c.kind === 'fixed' && (c.id === 'saving' || /tiet kiem|de danh/.test(fold(c.name)));
 
+/** Số tiền giao dịch này lấy ra khỏi các ví app đang cộng (khoản chi bằng thẻ cũng tính: nợ thẻ đã được chừa). */
+export function txOut(data: AppData, t: Transaction): number {
+  if (t.cancelled || t.amount <= 0) return 0;
+  if (!t.kind) return t.amount;
+  if (t.kind !== 'transfer') return 0;
+  const own = data.accounts.filter((a) => a.kind !== 'credit');
+  const tracked = own.filter((a) => a.balanceAdjust !== undefined);
+  const cash = (tracked.length ? tracked : own).map((a) => a.id);
+  // Trả nợ thẻ không phải là cất tiền.
+  if (data.accounts.find((a) => a.id === t.toAccountId)?.kind === 'credit') return 0;
+  return cash.includes(t.accountId) && !cash.includes(t.toAccountId ?? '') ? t.amount : 0;
+}
+
+/**
+ * Lần góp đã nối với giao dịch trừ ví (P0-09): giao dịch giải thích được bao nhiêu. Một giao dịch không giải thích quá số tiền của nó
+ * dù nối với nhiều lần góp (ghi trước được trước). Giao dịch đã gộp trùng thì theo khoản được giữ; bị xoá / huỷ thì `explained` = 0.
+ */
+export function goalLinks(data: AppData): Map<GoalDeposit, { tx?: Transaction; explained: number }> {
+  const out = new Map<GoalDeposit, { tx?: Transaction; explained: number }>();
+  const left = new Map<string, number>();
+  for (const d of (data.goals ?? []).flatMap((g) => g.deposits)) {
+    if (d.at !== 'out' || !d.txId || d.amount <= 0) continue;
+    const tx = data.transactions.find((t) => t.id === d.txId) ?? data.transactions.find((t) => t.mergeLog?.some((m) => m.dropped.id === d.txId));
+    const room = tx ? (left.get(tx.id) ?? txOut(data, tx)) : 0;
+    const explained = Math.min(d.amount, room);
+    if (tx) left.set(tx.id, room - explained);
+    out.set(d, { tx, explained });
+  }
+  return out;
+}
+
 export function budgetReport(data: AppData, period: PeriodKey) {
   const budget: Budget | undefined = data.budgets.find((b) => b.period === period);
   const spent = spentByCategory(data, period);
   // Tiền bỏ vào Mục tiêu trong tháng tính là đã đóng dòng tiết kiệm (lấy số lớn hơn, phòng khi vừa ghi chi vừa bỏ vào mục tiêu cùng một khoản).
   const saving = data.categories.find(isSavingCategory);
-  const deposited = sum((data.goals ?? []).flatMap((g) => g.deposits.filter((d) => !d.opening && monthOf(d.date) === period).map((d) => d.amount)));
-  if (saving && deposited > (spent.get(saving.id) ?? 0)) spent.set(saving.id, deposited);
+  // Đã ghi rõ nơi giữ (P0-09): nối với giao dịch chi thì khoản đó đã nằm trong số đã chi; còn lại là khoản riêng, cộng thêm.
+  if (saving && data.goals?.length) {
+    const links = goalLinks(data);
+    let unsure = 0;
+    let own = 0;
+    let linked = 0;
+    for (const d of data.goals.flatMap((g) => g.deposits).filter((x) => !x.opening && monthOf(x.date) === period)) {
+      const l = links.get(d);
+      if (!d.at) unsure += d.amount;
+      else if (!l) own += d.amount;
+      else {
+        unsure += d.amount - l.explained;
+        if (l.tx?.kind === 'transfer') own += l.explained;
+        else if (l.tx?.categoryId === saving.id && monthOf(l.tx.date) === period) linked += l.explained;
+      }
+    }
+    const had = spent.get(saving.id) ?? 0;
+    const done = own + linked + Math.max(unsure, had - linked);
+    if (done > had) spent.set(saving.id, done);
+  }
   const rows: BudgetRow[] = (budget?.lines ?? []).map((l) => {
     const s = spent.get(l.categoryId) ?? 0;
     return { categoryId: l.categoryId, limit: l.limit, spent: s, remaining: l.limit - s };
