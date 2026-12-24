@@ -155,7 +155,11 @@ export interface Transaction {
   /** Nguồn nhập tự động, vd. 'gmail:<message id>' — để không nhập trùng. */
   source?: string;
   /** Hoàn tiền đang theo dõi cho khoản chi này (TASK-0021 Đợt 2). Đã về thì thành một khoản hoàn (`refundOf`) và bỏ trường này. `expect` = ngày dự kiến về. */
-  refund?: { amount: number; status: 'pending' | 'failed'; date: ISODate; expect?: ISODate };
+  /**
+   * `approved` (Đợt 3d.5) = ngày shop / ngân hàng xác nhận sẽ hoàn. Chỉ khoản đã duyệt + có ngày dự kiến mới tính vào dự báo.
+   * Chưa có `approved` = Chờ hoàn (mới yêu cầu, có thể bị từ chối / tranh chấp): không tính.
+   */
+  refund?: { amount: number; status: 'pending' | 'failed'; date: ISODate; expect?: ISODate; approved?: ISODate };
   /** Khoản hoàn tiền của khoản chi `refundOf`. */
   refundOf?: string;
   /** Hoàn về thẻ: ngân hàng trừ vào kỳ nào (chọn tay). Bỏ trống = app tự đoán như cũ. */

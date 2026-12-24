@@ -4,7 +4,8 @@
  */
 import { Fragment, useState } from 'react';
 import { monthOf, monthRange, shiftPeriod, todayISO } from '../domain/calc';
-import { assumedFixed, balanceLevers, forecast, leverDate, shortToday, simulate, type Forecast, type ForecastFlow, type Lever } from '../domain/forecast';
+import { assumedFixed, balanceLevers, cardDueIn, forecast, leverDate, leverPeriod, shortToday, simulate, type Forecast, type ForecastFlow, type Lever } from '../domain/forecast';
+import { personName } from '../domain/split';
 import { dm, money, periodLabel } from '../domain/format';
 import { useStore } from '../store';
 import { forecastName } from './PayPlan';
@@ -73,87 +74,112 @@ export function AssumedNote({ fc }: { fc: Forecast }) {
   );
 }
 
-const leverLabel = (l: Lever, today: string) => {
-  const when = l.date === today;
-  if (l.key === 'salary') return when ? F.simSalaryToday : t(F.simSalary, { date: dm(l.date) });
-  if (l.key === 'owed') return l.parts && l.parts.length > 1 ? F.simOwedParts : when ? F.simOwed : t(F.simOwedOn, { date: dm(l.date) });
-  if (l.key === 'refund') return when ? F.simRefund : t(F.simRefundOn, { date: dm(l.date) });
+/** Tên phương án (Đợt 3d.5): từng người nợ / từng khoản hoàn riêng; hoàn về thẻ là "giảm tiền trả thẻ", không phải tiền mặt. */
+function leverLabel(l: Lever, today: string, people: Parameters<typeof personName>[0], cardName: (id?: string) => string) {
+  const when = l.date ? (l.date === today ? F.simToday : dm(l.date)) : l.status === 'late' ? F.simLate : F.simUndated;
+  if (l.key === 'salary') return l.date === today ? F.simSalaryToday : t(F.simSalary, { date: dm(l.date!) });
+  if (l.key === 'owed') return t(F.simOwedOne, { name: personName(people, l.label), when });
+  if (l.key === 'refund')
+    return l.to === 'card' ? t(F.simRefundCard, { name: l.label ?? '', card: cardName(l.cardId), when }) : t(F.simRefundWallet, { name: l.label ?? '', when });
   return F.simSaving;
-};
+}
 
 type LeverEdit = { date?: string; amount?: number; to?: 'wallet' | 'card' };
 
-/** Thử cân đối: bật / tắt từng phương án, chọn ngày · số tiền · nơi nhận; xem thiếu hôm nay, thiếu nhiều nhất, cuối tháng. */
+/**
+ * Thử cân đối: bật / tắt từng phương án, chọn ngày · số tiền · nơi nhận. Chưa có ngày thì chưa tính (bấm Hôm nay hoặc chọn ngày).
+ * Kết quả trước → sau: thiếu lần đầu, thiếu nhiều nhất tháng này / tháng sau (kèm ngày), cuối tháng, số phải trả các kỳ thẻ liên quan.
+ * Tắt hết = đúng số ban đầu.
+ */
 export function Simulate({ until }: { until: string }) {
   const { data } = useStore();
   const today = todayISO();
   const [on, setOn] = useState<Set<string>>(new Set());
-  // Chỉ trong mô phỏng: ngày, số tiền, nơi nhận của từng phương án (mặc định theo ngày hẹn / dự kiến).
   const [edit, setEdit] = useState<Record<string, LeverEdit>>({});
-  const patch = (key: string, p: LeverEdit) => setEdit((e) => ({ ...e, [key]: { ...e[key], ...p } }));
-  const levers = balanceLevers(data, today).map((l) => {
-    const e = edit[l.key] ?? {};
-    // Đổi ngày / số tiền: dùng một ngày cho cả khoản; chưa đổi: tiền ứng hộ về theo ngày hẹn từng người.
-    const own = (e.date && e.date >= today) || e.amount !== undefined;
+  const patch = (id: string, p: LeverEdit) => setEdit((e) => ({ ...e, [id]: { ...e[id], ...p } }));
+  const cardName = (id?: string) => data.accounts.find((a) => a.id === id)?.name ?? '';
+  const levers: Lever[] = balanceLevers(data, today).map((l) => {
+    const e = edit[l.id] ?? {};
     return {
       ...l,
-      ...(own ? { parts: undefined } : {}),
-      ...(e.date && e.date >= today ? { date: e.date } : {}),
+      ...(e.date && e.date >= today ? { date: e.date, status: undefined } : {}),
       ...(e.amount !== undefined ? { amount: Math.min(Math.max(0, e.amount), l.max ?? e.amount) } : {}),
       ...(e.to && (e.to === 'wallet' || l.cardId) ? { to: e.to } : {}),
     };
   });
   if (!levers.length) return null;
   const base = forecast(data, today, until);
-  const chosen = levers.filter((l) => on.has(l.key));
+  const chosen = levers.filter((l) => on.has(l.id));
   const sim = chosen.length ? simulate(data, today, until, chosen) : base;
-  const row = (label: string, a: number, b: number, neg: (n: number) => boolean) => (
-    <div>
+  const month = monthOf(today);
+  const next = shiftPeriod(month, 1);
+  const pt = (x?: { amount: number; date: string }) => (x ? `${money(x.amount)} · ${dm(x.date)}` : money(0));
+  const row = (label: string, a: string, b: string, bad: boolean, key?: string) => (
+    <div key={key ?? label}>
       <dt>{label}</dt>
       <dd className="num">
-        <span className="muted">{money(a)}</span> → <b className={neg(b) ? 'neg' : 'pos'}>{money(b)}</b>
+        <span className="muted">{a}</span> → <b className={bad ? 'neg' : 'pos'}>{b}</b>
       </dd>
     </div>
   );
+  // Kỳ thẻ liên quan: các phương án hoàn về thẻ đang bật (đã có ngày).
+  const cardRows = [
+    ...new Map(
+      chosen
+        .filter((l) => l.key === 'refund' && l.to === 'card' && l.date)
+        .map((l) => [`${l.cardId}|${leverPeriod(data, l)}`, { cardId: l.cardId!, period: leverPeriod(data, l)! }]),
+    ).values(),
+  ];
   return (
     <section className="fc-sim" data-simulate>
       <h3 className="balance-sub">
         {F.simTitle}
         <Info>{F.simInfo}</Info>
       </h3>
+      <AssumedNote fc={base} />
       <div className="fc-sim__levers">
         {levers.map((l) => (
-          <Fragment key={l.key}>
+          <Fragment key={l.id}>
             <label className="fc-sim__lever">
               <input
                 type="checkbox"
-                checked={on.has(l.key)}
+                checked={on.has(l.id)}
                 onChange={(e) => {
-                  const next = new Set(on);
-                  if (e.target.checked) next.add(l.key);
-                  else next.delete(l.key);
-                  setOn(next);
+                  const nx = new Set(on);
+                  if (e.target.checked) nx.add(l.id);
+                  else nx.delete(l.id);
+                  setOn(nx);
                 }}
               />
-              <span>{leverLabel(l, today)}</span>
-              <b className="num pos">+{money(l.amount)}</b>
+              <span>{leverLabel(l, today, data.settings, cardName)}</span>
+              <b className={`num ${l.key === 'refund' && l.to === 'card' ? '' : 'pos'}`}>{l.key === 'refund' && l.to === 'card' ? `−${money(l.amount)}` : `+${money(l.amount)}`}</b>
             </label>
-            {l.key !== 'saving' && on.has(l.key) && (
+            {l.key !== 'saving' && on.has(l.id) && (
               <div className="fc-sim__opts">
                 <label className="fc-sim__date">
                   <span>{l.key === 'salary' ? F.simSalaryDate : F.simDate}</span>
-                  <input type="date" className="input" min={today} max={monthRange(until).end} value={l.date} onChange={(e) => patch(l.key, { date: e.target.value })} />
+                  <input type="date" className="input" min={today} max={monthRange(until).end} value={l.date ?? ''} onChange={(e) => patch(l.id, { date: e.target.value })} />
                 </label>
-                <label className="fc-sim__date">
-                  <span>{t(F.simAmount, { max: money(l.max ?? l.amount) })}</span>
-                  <MoneyInput value={l.amount} onChange={(v) => patch(l.key, { amount: v })} />
-                </label>
+                {!l.date && (
+                  <p className="fc-sim__need">
+                    {F.simNeedDate}{' '}
+                    <button type="button" className="link" onClick={() => patch(l.id, { date: today })}>
+                      {F.simPickToday}
+                    </button>
+                  </p>
+                )}
+                {l.key !== 'salary' && (
+                  <label className="fc-sim__date">
+                    <span>{t(F.simAmount, { max: money(l.max ?? l.amount) })}</span>
+                    <MoneyInput value={l.amount} onChange={(v) => patch(l.id, { amount: v })} />
+                  </label>
+                )}
                 {l.key === 'refund' && l.cardId && (
                   <label className="fc-sim__date">
                     <span>{F.simTo}</span>
-                    <select className="input" value={l.to ?? 'wallet'} onChange={(e) => patch(l.key, { to: e.target.value as 'wallet' | 'card' })}>
+                    <select className="input" value={l.to ?? 'wallet'} onChange={(e) => patch(l.id, { to: e.target.value as 'wallet' | 'card' })}>
                       <option value="wallet">{F.simToWallet}</option>
-                      <option value="card">{t(F.simToCard, { date: dm(leverDate(data, { ...l, to: 'card' })) })}</option>
+                      <option value="card">{l.date ? t(F.simToCard, { date: dm(leverDate(data, { ...l, to: 'card' })!) }) : F.simToCardNoDate}</option>
                     </select>
                   </label>
                 )}
@@ -163,14 +189,22 @@ export function Simulate({ until }: { until: string }) {
         ))}
       </div>
       <dl className="ledger fc-sim__res">
-        {row(F.shortToday, shortToday(base)?.amount ?? 0, shortToday(sim)?.amount ?? 0, (n) => n > 0)}
-        {row(F.shortWorst, base.worstShort?.amount ?? 0, sim.worstShort?.amount ?? 0, (n) => n > 0)}
-        {row(F.simEnd, base.months[0]?.end ?? 0, sim.months[0]?.end ?? 0, (n) => n < 0)}
+        {row(F.shortFirst, pt(base.firstShort), pt(sim.firstShort), !!sim.firstShort)}
+        {row(t(F.shortWorstIn, { m: monthNo(month) }), pt(base.worstByMonth[month]), pt(sim.worstByMonth[month]), !!sim.worstByMonth[month])}
+        {row(t(F.shortWorstIn, { m: monthNo(next) }), pt(base.worstByMonth[next]), pt(sim.worstByMonth[next]), !!sim.worstByMonth[next])}
+        {row(F.simEnd, money(base.months[0]?.end ?? 0), money(sim.months[0]?.end ?? 0), (sim.months[0]?.end ?? 0) < 0)}
+        {cardRows.map((c) => {
+          const a = cardDueIn(base, c.cardId, c.period);
+          const b = cardDueIn(sim, c.cardId, c.period);
+          return row(t(F.simCardDue, { card: cardName(c.cardId), date: a.due ? dm(a.due) : '—' }), money(a.amount), money(b.amount), false, `${c.cardId}${c.period}`);
+        })}
       </dl>
       <NewTip id="simulate" target="[data-simulate]" />
     </section>
   );
 }
+
+const monthNo = (m: string) => String(Number(m.slice(5, 7)));
 
 function FlowRow({ f }: { f: ForecastFlow }) {
   const { data } = useStore();
@@ -181,7 +215,7 @@ function FlowRow({ f }: { f: ForecastFlow }) {
         {cap(forecastName(f, data.settings))}
         {f.assumed ? <span className="tag tag--warn">{F.assumed}</span> : f.expected ? <span className="tag">{F.expected}</span> : null}
       </span>
-      <b className={`num ${f.out ? '' : 'pos'}`}>{f.out ? `−${money(f.amount)}` : `+${money(f.amount)}`}</b>
+      <b className={`num ${f.out || f.cardId ? '' : 'pos'}`}>{f.out ? `−${money(f.amount)}` : f.cardId ? money(f.amount) : `+${money(f.amount)}`}</b>
     </li>
   );
 }

@@ -17,10 +17,11 @@
  */
 import { budgetReport, live, salaryState, monthOf, monthRange, sum, accountBalance } from './calc';
 import { cardReserves, isSaveCategory, saveGoal, type CardReserve } from './reserve';
+import { refundBacks } from './refund';
 import { splitsOf } from './split';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
-export type FlowKind = 'card' | 'fixed' | 'saving' | 'salary' | 'promise';
+export type FlowKind = 'card' | 'fixed' | 'saving' | 'salary' | 'promise' | 'refund';
 
 export interface Flow {
   date: ISODate;
@@ -37,6 +38,8 @@ export interface Flow {
   period?: PeriodKey;
   categoryId?: string;
   person?: string;
+  /** Hoàn tiền đã duyệt (Đợt 3d.5): khoản chi gốc. Về thẻ thì có `cardId` / `period` (giảm số phải trả kỳ đó). */
+  txId?: string;
   /** Khoản cố định chưa có ngày trả: ngày trong dự báo là giả định. */
   assumed?: boolean;
 }
@@ -141,7 +144,40 @@ export function firstShortage(start: number, flows: Flow[]): Shortage | undefine
 }
 
 /** Sắp theo ngày; cùng ngày thì tiền ra trước tiền vào (tính phía an toàn). */
-const byDate = (a: Flow, b: Flow) => a.date.localeCompare(b.date) || Number(b.out) - Number(a.out);
+// Cùng ngày: hoàn về thẻ trước (làm giảm số phải trả của kỳ, không phải tiền vào ví), rồi khoản chi, rồi tiền vào.
+const rank = (f: Flow) => (f.kind === 'refund' && f.cardId ? 0 : f.out ? 1 : 2);
+const byDate = (a: Flow, b: Flow) => a.date.localeCompare(b.date) || rank(a) - rank(b);
+
+/** Dòng tiền của các khoản hoàn đã duyệt, có ngày (chưa giới hạn theo số phải trả của kỳ thẻ: xem `capCardRefunds`). */
+export const refundFlows = (data: AppData, today: ISODate): Flow[] =>
+  refundBacks(data, today)
+    .filter((b) => b.status === 'counted' && b.date)
+    .map((b) => ({
+      date: b.date! < today ? today : b.date!,
+      kind: 'refund' as const,
+      label: b.tx.merchant,
+      amount: b.amount,
+      out: false,
+      txId: b.tx.id,
+      ...(b.land.to === 'card' ? { cardId: b.tx.accountId, period: b.land.period, due: b.land.due } : {}),
+    }));
+
+/**
+ * Hoàn về thẻ chỉ GIẢM số phải trả của kỳ đó, không bao giờ thành tiền vào ví (Đợt 3d.5 P0-2):
+ * tổng hoàn một kỳ ≤ số phải trả kỳ đó (sao kê + trả góp). Phần vượt là dư có trên thẻ, không tính vào dòng tiền.
+ */
+export function capCardRefunds<T extends { kind: string; out: boolean; amount: number; cardId?: string; period?: PeriodKey }>(flows: T[]): T[] {
+  const key = (f: T) => `${f.cardId}|${f.period}`;
+  const room = new Map<string, number>();
+  for (const f of flows) if (f.out && f.cardId && f.period) room.set(key(f), (room.get(key(f)) ?? 0) + f.amount);
+  return flows.flatMap((f) => {
+    if (f.kind !== 'refund' || !f.cardId) return [f];
+    const left = room.get(key(f)) ?? 0;
+    const amount = Math.min(f.amount, left);
+    room.set(key(f), left - amount);
+    return amount > 0 ? [{ ...f, amount }] : [];
+  });
+}
 
 export function cashflow(data: AppData, today: ISODate): Cashflow {
   const month = monthOf(today);
@@ -184,6 +220,10 @@ export function cashflow(data: AppData, today: ISODate): Cashflow {
   const sal = salaryState(data, today);
   const salary = sal.left > 0 ? { date: sal.flowDate, amount: sal.left } : undefined;
   if (salary) flows.push({ date: salary.date, kind: 'salary', label: '', amount: salary.amount, out: false });
+  // Hoàn tiền ĐÃ DUYỆT, có ngày dự kiến chưa qua (Đợt 3d.5): về ví = tiền vào đúng ngày; về thẻ = giảm số phải trả ở hạn kỳ bị trừ.
+  // Chờ hoàn (chưa duyệt), quá ngày dự kiến, chưa rõ ngày, kỳ thẻ đã xác nhận số ngân hàng: không tính.
+  flows.push(...refundFlows(data, today));
+  flows.splice(0, flows.length, ...capCardRefunds(flows));
   flows.sort(byDate);
 
   // Đã bỏ vào Mục tiêu (không phải tiền có từ trước) mà không có giao dịch trừ ví tương ứng: vẫn trong ví nhưng đã cất riêng.

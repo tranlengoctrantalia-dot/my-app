@@ -18,11 +18,13 @@ import { useLookups, useStore } from '../store';
 import { WalletSheet } from '../components/Wallets';
 import { setupSteps } from '../domain/modules';
 import { Info, Sheet } from '../components/ui';
+import { NewTip } from '../components/WhatsNew';
 import { PayPlanSheet, flowName, forecastName } from '../components/PayPlan';
+import { refundBacks } from '../domain/refund';
 import { cashflow, type Cashflow } from '../domain/cashflow';
 import { atLeastNext, forecast, shortToday } from '../domain/forecast';
 import { AssumedNote, ForecastSheet, ShortRows, Simulate } from '../components/Forecast';
-import { endOfMonthParts, moneyAside, shortGap, shortKind, todoList, todoTone, type Todo } from '../domain/home';
+import { endOfMonthParts, homeAnswers, moneyAside, moneyBack, shortGap, shortKind, todoList, todoTone, type BackItem, type Todo } from '../domain/home';
 import { PaySheet, SpendSheet } from '../components/Reserve';
 import type { CardReserve } from '../domain/reserve';
 import { CatBadge, Icon } from '../components/icons';
@@ -121,6 +123,7 @@ export function Overview({
   const sp = cashflow(data, today);
   const eom = endOfMonthParts(sp);
   const hero = useCountUp(sp.perDay);
+  const ask = homeAnswers(sp);
 
   // Tổng kết tháng trước: nằm trong Cần xử lý cho tới khi xem.
   const lastPeriod = shiftPeriod(period, -1);
@@ -215,10 +218,20 @@ export function Overview({
             <Icon name="right" size={16} />
           </button>
         )}
-        <div className="today-hero__two">
+        <div className="today-hero__two" data-home-ask>
           <button onClick={() => setWallet(true)}>
             <small>{T.cash}</small>
-            <b>{money(sp.cash)}</b>
+            <b>{money(ask.cash)}</b>
+          </button>
+          <button onClick={() => go('budget')}>
+            <small>{T.budgetLeft}</small>
+            <b>
+              {ask.budget === undefined ? T.budgetNone : ask.budget < 0 ? tr(T.budgetOver, { amount: money(-ask.budget) }) : money(ask.budget)}
+            </b>
+          </button>
+          <button onClick={() => setSpendOpen(true)}>
+            <small>{T.room}</small>
+            <b>{money(ask.room)}</b>
           </button>
           <button onClick={() => setEomOpen(true)}>
             <small>{T.eom}</small>
@@ -227,6 +240,7 @@ export function Overview({
           </button>
         </div>
       </section>
+      <NewTip id="homeAsk" target="[data-home-ask]" />
 
       <div className="today-acts">
         <button className="btn btn--primary" data-tour="quick" onClick={onAdd}>
@@ -577,7 +591,8 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
     .map((r) => ({ name: data.categories.find((c) => c.id === r.categoryId)?.name ?? '', left: r.remaining }))[0];
   // Hạn mức thẻ còn lại: hiện riêng, không bao giờ cộng vào tiền chi được.
   const creditLeft = cardReserves(data, today).reduce((a, r) => a + Math.max(0, creditAvailable(r) ?? 0), 0);
-  const pendingRefund = data.transactions.filter((x) => !x.cancelled && x.refund?.status === 'pending').reduce((a, x) => a + (x.refund?.amount ?? 0), 0);
+  // Đợt 3d.5: chỉ khoản chưa tính (Chờ hoàn, chưa rõ ngày, quá hẹn); Đã duyệt có ngày đã nằm trong dự báo.
+  const pendingRefund = refundBacks(data, todayISO()).filter((b) => b.status !== 'counted' && b.status !== 'inBank').reduce((a, b) => a + b.amount, 0);
   const items: { key: string; title: string; sub: string; run?: () => void; tone?: string }[] = [];
   // Đầu sheet: nguyên nhân + số tiền cần cân đối; sau đó mới tới các hướng xử lý (kèm số tiền).
   // Cùng bộ dự báo với "Mua được không" (tới hết tháng sau): thiếu lần đầu và thiếu nhiều nhất tách riêng.
@@ -663,6 +678,19 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
   const aside = moneyAside(data, today);
   const short = shortKind(sp, aside, data);
   const gap = short ? shortGap(sp, short) : undefined;
+  // Đợt 3d.5: tiền có thể về ví / dự kiến giảm tiền trả thẻ, từng khoản một.
+  const back = moneyBack(data, today);
+  const approvedSum = [...back.wallet, ...back.card].filter((b) => b.txId && b.status !== 'requested').reduce((a, b) => a + b.amount, 0);
+  const requested = short && short.requestedRefund > 0 ? ` ${tr(S.shortRequested, { amount: money(short.requestedRefund) })}` : '';
+  const backStatus = (b: BackItem, wallet: boolean) =>
+    b.used !== undefined
+      ? tr(S.backSt.countedPart, { amount: money(b.used) })
+      : b.status === 'counted' && wallet && b.date
+      ? tr(S.backSt.countedOn, { date: dm(b.date) })
+      : b.status === 'promised'
+        ? tr(S.backSt.promised, { date: b.date ? dm(b.date) : '—' })
+        : S.backSt[b.status === 'counted' ? 'counted' : b.status];
+  const backTone = (st: BackItem['status']) => (st === 'late' ? 'neg' : st === 'counted' || st === 'inBank' ? 'pos' : 'muted');
   const gapOut = gap?.after.filter((f) => f.out) ?? [];
   // Vì sao số thiếu khác số âm cuối tháng: nằm sau (i), không hiện chữ trên màn.
   const gapText =
@@ -711,6 +739,7 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
         {row(S.cash, eom.cash, 1)}
         {row(S.setAway, eom.setAway, -1)}
         {row(S.income, eom.income, 1)}
+        {row(S.refundWallet, eom.refundWallet, 1)}
         {row(S.fixed, eom.fixed, -1)}
         {row(S.cards, eom.cards, -1)}
         {eom.cardFlows.map((f, i) => (
@@ -719,6 +748,7 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
             <dd className="num">{money(f.amount)}</dd>
           </div>
         ))}
+        {row(S.refundCard, eom.refundCard, 1, S.refundCardInfo)}
         {row(S.saving, eom.saving, -1)}
         {row(S.other, eom.other, -1)}
         {row(S.flex, eom.flex, -1, S.flexInfo)}
@@ -734,19 +764,28 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
           {short.cover === 'timed' && (
             <span className="tag tag--warn">
               {S.shortTemp}
-              <Info>{tr(S.shortTempInfo, { amount: money(short.timedIn), date: dm(short.date) })}</Info>
+              <Info>
+                {tr(S.shortTempInfo, { amount: money(short.timedIn), date: dm(short.date) })}
+                {requested}
+              </Info>
             </span>
           )}
           {short.cover === 'undated' && (
             <span className="tag tag--warn">
               {S.shortUndated}
-              <Info>{tr(S.shortUndatedInfo, { amount: money(short.possible), date: dm(short.date) })}</Info>
+              <Info>
+                {tr(S.shortUndatedInfo, { amount: money(short.possible), date: dm(short.date) })}
+                {requested}
+              </Info>
             </span>
           )}
           {short.cover === 'late' && (
             <span className="tag tag--neg">
               {S.shortLate}
-              <Info>{tr(S.shortLateInfo, { amount: money(short.lateRefund + short.lateOwed) })}</Info>
+              <Info>
+                {tr(S.shortLateInfo, { amount: money(short.lateRefund + short.lateOwed) })}
+                {requested}
+              </Info>
             </span>
           )}
           {short.cover === 'after' && (
@@ -754,18 +793,25 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
               {S.shortAfter}
               <Info>
                 {tr(S.shortAfterInfo, {
-                  owed: money(short.afterOwed),
-                  from: short.afterDate ? dm(short.afterDate) : '—',
-                  refund: money(short.afterRefund),
+                  items: [
+                    short.afterOwed > 0 ? tr(S.shortAfterOwed, { amount: money(short.afterOwed), from: short.afterDate ? dm(short.afterDate) : '—' }) : '',
+                    short.afterRefund > 0 ? tr(S.shortAfterRefund, { amount: money(short.afterRefund) }) : '',
+                  ]
+                    .filter(Boolean)
+                    .join(', '),
                   date: dm(short.date),
                 })}
+                {requested}
               </Info>
             </span>
           )}
           {short.cover === 'none' && (
             <span className="tag tag--neg">
               {S.shortNone}
-              <Info>{tr(S.shortNoneInfo, { owed: money(aside.owed), refund: money(aside.refund) })}</Info>
+              <Info>
+                {tr(S.shortNoneInfo, { owed: money(aside.owed), refund: money(approvedSum) })}
+                {requested}
+              </Info>
             </span>
           )}
         </p>
@@ -779,32 +825,57 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
           </span>
         </p>
       )}
-      {aside.fund + aside.owed + aside.refund > 0 && (
+      {aside.fund > 0 && (
         <>
           <h3 className="section-title">
             {S.asideTitle}
             <Info>{S.asideInfo}</Info>
           </h3>
+          <dl className="ledger eom eom--if">{row(S.fund, aside.fund, 1)}</dl>
+        </>
+      )}
+      {back.wallet.length > 0 && (
+        <>
+          <h3 className="section-title">
+            {S.backWallet}
+            <Info>{S.backWalletInfo}</Info>
+          </h3>
           <dl className="ledger eom eom--if">
-            {row(S.fund, aside.fund, 1)}
-            {row(S.owed, aside.owed, 1)}
-            {row(
-              S.refund,
-              aside.refund,
-              1,
-              [
-                short?.lateRefund ? tr(S.refundLate, { amount: money(short.lateRefund) }) : '',
-                short?.afterRefund ? tr(S.refundAfter, { amount: money(short.afterRefund) }) : '',
-              ]
-                .filter(Boolean)
-                .join(' ') || undefined,
-            )}
-            {aside.owed + aside.refund > 0 && (
-              <div className="eom__row eom__row--total">
-                <dt>{S.ifBack}</dt>
-                <dd className={`num ${eom.total + aside.owed + aside.refund < 0 ? 'neg' : ''}`}>{money(eom.total + aside.owed + aside.refund)}</dd>
+            {back.wallet.map((b) => (
+              <div key={b.key} className="eom__row eom__row--back">
+                <dt>
+                  <span>{b.person ? personName(data.settings, b.person) : b.label}</span>
+                  <small className={backTone(b.status)}>{backStatus(b, true)}</small>
+                </dt>
+                <dd className="num">{money(b.amount)}</dd>
               </div>
-            )}
+            ))}
+          </dl>
+        </>
+      )}
+      {back.card.length > 0 && (
+        <>
+          <h3 className="section-title">
+            {S.backCard}
+            <Info>{S.backCardInfo}</Info>
+          </h3>
+          <dl className="ledger eom eom--if">
+            {back.card.map((b) => {
+              const card = data.accounts.find((a) => a.id === b.cardId)?.name ?? '';
+              return (
+                <div key={b.key} className="eom__row eom__row--back">
+                  <dt>
+                    <span>{b.label}</span>
+                    <small>
+                      {b.period && b.date ? tr(S.backCardLine, { card, period: `${b.period.slice(5)}/${b.period.slice(0, 4)}`, date: dm(b.date) }) : tr(S.backCardNoPeriod, { card })}
+                      {b.estimated && b.period ? ` · ${S.backEstimated}` : ''}
+                    </small>
+                    <small className={backTone(b.status)}>{backStatus(b, false)}</small>
+                  </dt>
+                  <dd className="num">{money(b.amount)}</dd>
+                </div>
+              );
+            })}
           </dl>
         </>
       )}

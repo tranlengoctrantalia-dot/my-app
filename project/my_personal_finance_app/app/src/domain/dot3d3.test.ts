@@ -21,7 +21,7 @@ import { existingDup, findDuplicates, keepBoth, normMerchant, resolveDup, undoDu
 import { endOfMonthParts, moneyAside, shortGap, shortKind } from './home';
 import { matchRows } from './match';
 import { assignPeriod, checkPeriod, confirmLine, missingTx } from './reconcile';
-import { refundPending, requestRefund } from './refund';
+import { approveRefund, refundPending, requestRefund, setRefundExpect } from './refund';
 import { cardReserve, confirmHistory, markPaidOutside, undoHistory } from './reserve';
 import type { AppData, Installment, Transaction } from './types';
 
@@ -404,13 +404,13 @@ describe('P0-8 một công thức, P1-9 giải thích', () => {
     // Ngân hàng trừ khoản hoàn vào kỳ 12 (hạn 25/12, trước / đúng ngày thiếu). Hoàn vào kỳ sau: xem dot3d4.
     const t = swipe('a', '2026-11-15', 3_000_000, { refundPeriod: '2026-12' });
     let d = withTx(base(1_000_000), t);
+    // 3d.5: Chờ hoàn không bù; Đã duyệt chưa rõ ngày → chưa rõ; Đã duyệt có ngày → đã tính vào dòng tiền (hết thiếu).
     d = apply(d, [requestRefund(t, 3_000_000, TODAY)]);
-    const sp = cashflow(d, TODAY);
-    const s0 = shortKind(sp, moneyAside(d, TODAY), d);
-    expect(s0?.cover).toBe('undated');
-    d = apply(d, [requestRefund(t, 3_000_000, TODAY, '2026-12-15')]);
-    const s1 = shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d);
-    expect(s1?.cover).toBe('timed');
+    expect(shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d)?.cover).toBe('none');
+    d = apply(d, [approveRefund(d.transactions.find((x) => x.id === 'a')!, true, TODAY)]);
+    expect(shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d)?.cover).toBe('undated');
+    d = apply(d, [setRefundExpect(d.transactions.find((x) => x.id === 'a')!, '2026-12-15')]);
+    expect(shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d)).toBeUndefined();
   });
 });
 

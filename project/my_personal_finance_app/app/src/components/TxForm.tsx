@@ -866,7 +866,7 @@ export function TxForm({
         )}
         {tx && !draft && !tx.kind && (tx.amount > 0 || tx.refundOf) && !tx.cancelled && (
           <button type="button" className="btn btn--block" data-refund onClick={() => setRefunding(true)}>
-            {tx.refundOf ? L.refund.edit : tx.refund ? (tx.refund.status === 'pending' ? L.refund.tagPending : L.refund.tagFailed) : L.refund.button}
+            {tx.refundOf ? L.refund.edit : tx.refund ? (tx.refund.status === 'pending' ? (tx.refund.approved ? L.refund.tagApproved : L.refund.tagPending) : L.refund.tagFailed) : L.refund.button}
           </button>
         )}
         {tx && !draft && (

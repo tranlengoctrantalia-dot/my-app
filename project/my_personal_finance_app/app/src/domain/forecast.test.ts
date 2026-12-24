@@ -100,9 +100,12 @@ describe('3c: thử cân đối — chỉ mô phỏng, kết luận chính khôn
     d.transactions = [tx('h', '2026-12-10', 400_000, { categoryId: 'shopping', refund: { amount: 400_000, status: 'pending', date: '2026-12-10' } })];
     const levers = balanceLevers(d, TODAY);
     const refund = levers.find((l) => l.key === 'refund');
-    expect(refund).toMatchObject({ amount: 400_000, date: TODAY });
+    // 3d.5: chưa có ngày dự kiến → không tự giả định hôm nay; người dùng bấm "Hôm nay" mới tính.
+    expect(refund).toMatchObject({ amount: 400_000, status: 'undated' });
+    expect(refund!.date).toBeUndefined();
     const main = forecast(d, TODAY, '2027-01');
-    const sim = simulate(d, TODAY, '2027-01', [refund!]);
+    expect(shortToday(simulate(d, TODAY, '2027-01', [refund!]))!.amount).toBe(shortToday(main)!.amount);
+    const sim = simulate(d, TODAY, '2027-01', [{ ...refund!, date: TODAY }]);
     expect(shortToday(sim)!.amount).toBe(shortToday(main)!.amount - 400_000);
     // Không ghi giao dịch: dữ liệu giữ nguyên.
     expect(d.transactions).toHaveLength(1);

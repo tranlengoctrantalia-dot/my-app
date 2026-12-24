@@ -3,10 +3,11 @@
  * Chỉ đọc kết quả của `cashflow` / `cardReserves`, không đổi cách tính.
  */
 import { owedIncoming } from './advice';
-import { salaryState, sum } from './calc';
+import { monthOf, salaryState, sum } from './calc';
 import { goalSaved } from './goals';
-import { refundCover, refundPending } from './refund';
+import { refundBacks, refundPending, type BackStatus } from './refund';
 import type { Cashflow, Flow, Shortage } from './cashflow';
+import { forecast } from './forecast';
 import type { CardReserve } from './reserve';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
@@ -25,7 +26,22 @@ export interface EndOfMonth {
   other: number;
   /** Ngân sách ăn tiêu còn lại, coi như sẽ tiêu hết. */
   flex: number;
+  /** Hoàn tiền đã duyệt về ví tới cuối tháng (Đợt 3d.5). */
+  refundWallet: number;
+  /** Hoàn tiền đã duyệt về thẻ, giảm số phải trả các kỳ đến hạn tới cuối tháng. */
+  refundCard: number;
   total: number;
+}
+
+/**
+ * Trang chủ trả lời 3 câu riêng (Đợt 3d.5 B-3):
+ *   Tôi đang có bao nhiêu tiền → `cash` (tiền thật trong ví / tài khoản; quỹ để riêng, tiền ứng hộ, hoàn tiền không cộng).
+ *   Còn bao nhiêu ngân sách → `budget` (kế hoạch ăn tiêu còn lại; chưa đặt = undefined). Không phải tiền có thật.
+ *   Thực sự tiêu thêm được bao nhiêu mà vẫn đủ trả khoản đến hạn → `room` = tiền đang có − cố định − thẻ cần chừa − để dành − đã cất
+ *   (= Tiền rảnh), không âm; dự kiến thiếu khoản bắt buộc thì 0. Không tính lương chưa về, tiền ứng hộ, hoàn tiền.
+ */
+export function homeAnswers(sp: Cashflow): { cash: number; budget?: number; room: number } {
+  return { cash: sp.cash, budget: sp.budgetLeft, room: sp.shortage ? 0 : Math.max(0, sp.free) };
 }
 
 /** Tách `cashflow().endOfMonth` thành từng phần; tổng các phần = `endOfMonth`. */
@@ -33,13 +49,15 @@ export function endOfMonthParts(sp: Cashflow): EndOfMonth {
   const inMonth = sp.flows.filter((f) => f.date <= sp.monthEnd);
   const outOf = (kind: Flow['kind']) => sum(inMonth.filter((f) => f.out && f.kind === kind).map((f) => f.amount));
   const cardFlows = inMonth.filter((f) => f.out && f.kind === 'card');
-  const income = sum(inMonth.filter((f) => !f.out).map((f) => f.amount));
+  const income = sum(inMonth.filter((f) => !f.out && f.kind !== 'refund').map((f) => f.amount));
+  const refundWallet = sum(inMonth.filter((f) => f.kind === 'refund' && !f.cardId).map((f) => f.amount));
+  const refundCard = sum(inMonth.filter((f) => f.kind === 'refund' && !!f.cardId).map((f) => f.amount));
   const fixed = outOf('fixed');
   const cards = sum(cardFlows.map((f) => f.amount));
   const saving = outOf('saving');
   const other = sum(inMonth.filter((f) => f.out && f.kind !== 'fixed' && f.kind !== 'card' && f.kind !== 'saving').map((f) => f.amount));
-  const total = sp.cash - sp.setAway + income - fixed - cards - saving - other - sp.flexLeft;
-  return { cash: sp.cash, setAway: sp.setAway, income, fixed, cards, cardFlows, saving, other, flex: sp.flexLeft, total };
+  const total = sp.cash - sp.setAway + income + refundWallet + refundCard - fixed - cards - saving - other - sp.flexLeft;
+  return { cash: sp.cash, setAway: sp.setAway, income, fixed, cards, cardFlows, saving, other, flex: sp.flexLeft, refundWallet, refundCard, total };
 }
 
 /** Tiền để riêng / chưa về: hiện cho biết, KHÔNG cộng vào tiền hiện có hay Dự kiến cuối tháng (Đợt 3d.2). */
@@ -61,21 +79,70 @@ export function moneyAside(data: AppData, today: ISODate): Aside {
 }
 
 /**
+ * Tiền có thể về (Đợt 3d.5, thay "Nếu thu hồi đủ"): tách về ví và giảm tiền trả thẻ, từng khoản có ngày · thẻ · kỳ · trạng thái.
+ * Không cộng vào số dư cuối tháng (trừ hoàn tiền đã duyệt có ngày: đã nằm trong dòng tiền, trạng thái `counted`).
+ */
+export interface BackItem {
+  key: string;
+  label: string;
+  amount: number;
+  status: BackStatus;
+  /** Ngày hẹn / ngày dự kiến (về ví) hoặc hạn kỳ thẻ bị trừ. Không có = chưa rõ ngày về. */
+  date?: ISODate;
+  person?: string;
+  txId?: string;
+  cardId?: string;
+  period?: PeriodKey;
+  /** Hoàn về thẻ lớn hơn số phải trả của kỳ: phần đã tính vào dự báo (phần còn lại là dư có trên thẻ). */
+  used?: number;
+  /** Kỳ thẻ là app ước tính. */
+  estimated?: boolean;
+}
+
+export function moneyBack(data: AppData, today: ISODate): { wallet: BackItem[]; card: BackItem[] } {
+  const wallet: BackItem[] = [];
+  const byPerson = new Map<string, { amount: number; promised: boolean; late: boolean; date: ISODate }>();
+  for (const i of owedIncoming(data, today)) {
+    const x = byPerson.get(i.person) ?? { amount: 0, promised: i.promised, late: i.late, date: i.date };
+    x.amount += i.amount;
+    byPerson.set(i.person, x);
+  }
+  for (const [person, x] of byPerson)
+    wallet.push({ key: `owed:${person}`, label: person, person, amount: x.amount, status: x.late ? 'late' : x.promised ? 'promised' : 'undated', date: x.promised ? x.date : undefined });
+  const card: BackItem[] = [];
+  const backs = refundBacks(data, today);
+  // Tính tới tháng của khoản hoàn xa nhất để gồm đủ các kỳ trả góp sau này.
+  const until = backs.reduce((m, b) => (b.date && monthOf(b.date) > m ? monthOf(b.date) : m), monthOf(today));
+  const used = new Map(forecast(data, today, until).flows.filter((f) => f.kind === 'refund').map((f) => [f.txId, f.amount]));
+  for (const b of backs) {
+    const item: BackItem = { key: `refund:${b.tx.id}`, label: b.tx.merchant, amount: b.amount, status: b.status, date: b.date, txId: b.tx.id };
+    if (b.land.to === 'card') {
+      // Kỳ bị trừ: đã chọn tay, hoặc ước tính theo ngày dự kiến (chưa qua). Chưa rõ ngày / quá ngày dự kiến: không tự đoán kỳ (3d.5 P0-3).
+      const known = !!b.tx.refundPeriod || (!!b.tx.refund?.expect && b.tx.refund.expect >= today);
+      const got = used.get(b.tx.id) ?? 0;
+      card.push({ ...item, ...(b.status === 'counted' && got < b.amount ? { used: got } : {}), cardId: b.tx.accountId, ...(known ? { period: b.land.period, date: b.land.due, estimated: b.estimated } : { date: undefined }) });
+    } else wallet.push(item);
+  }
+  return { wallet, card };
+}
+
+/**
  * Loại thiếu tiền khoản bắt buộc (Đợt 3d.3, sửa 3d.4):
  * - `kind`: `now` = thiếu ngay hôm nay, `later` = dự kiến thiếu vào `date`.
  * - `cover`: `timed` = tiền ứng hộ đã hẹn ngày + hoàn tiền chắc về trước ngày thiếu, đủ bù → "Thiếu tạm do chờ thu hồi";
  *   `undated` = thu hồi được thì đủ nhưng chưa rõ ngày → cảnh báo; `late` = chỉ đủ nếu tính cả khoản quá hẹn / hoàn quá ngày dự kiến;
  *   `after` = thu hồi đủ nhưng hẹn về SAU ngày thiếu (vd. hẹn trả tháng sau, hoàn trừ vào kỳ thẻ sau) → ngày đó vẫn thiếu;
  *   `none` = vẫn thiếu dù thu hồi toàn bộ.
- * - Hoàn tiền: quá ngày dự kiến (`late`) hoặc về sau ngày thiếu (vd. trừ vào kỳ thẻ sau, `after`) KHÔNG tính là nguồn bù.
- * - `timedIn`: số chắc về trước ngày thiếu; `lateRefund`: tiền hoàn quá ngày dự kiến; `afterRefund`: tiền hoàn về sau ngày thiếu.
+ * - Hoàn tiền (3d.5): Chờ hoàn (chưa duyệt) không bao giờ là nguồn bù (`requestedRefund`, chỉ để hiện). Đã duyệt + có ngày
+ *   đã nằm trong dòng tiền (`cashflow`); quá ngày dự kiến (`lateRefund`), về sau ngày thiếu (`afterRefund`) không bù được.
+ * - `timedIn`: tiền ứng hộ hẹn trước ngày thiếu.
  */
 export function shortKind(
   sp: Cashflow,
   aside: Aside,
   data?: AppData,
 ):
-  | { kind: 'now' | 'later'; date: ISODate; amount: number; cover: 'timed' | 'undated' | 'late' | 'after' | 'none'; timedIn: number; possible: number; lateRefund: number; lateOwed: number; afterRefund: number; afterOwed: number; afterDate?: ISODate; temporary: boolean }
+  | { kind: 'now' | 'later'; date: ISODate; amount: number; cover: 'timed' | 'undated' | 'late' | 'after' | 'none'; timedIn: number; possible: number; lateRefund: number; lateOwed: number; afterRefund: number; afterOwed: number; afterDate?: ISODate; requestedRefund: number; temporary: boolean }
   | undefined {
   const s = sp.shortage;
   if (!s) return undefined;
@@ -86,23 +153,28 @@ export function shortKind(
   const owedUndated = data ? owedSum((x) => !x.promised) : aside.owed;
   const owedLate = owedSum((x) => x.late);
   const owedAfter = owedSum((x) => x.promised && !x.late && x.date > s.date);
-  const refunds = data ? data.transactions.filter((t) => !t.cancelled && t.refund?.status === 'pending') : [];
-  const by = (k: ReturnType<typeof refundCover>) => sum(refunds.filter((t) => refundCover(data!, t, sp.today, s.date) === k).map((t) => t.refund!.amount));
-  const refundTimed = data ? by('timed') : 0;
-  const refundUndated = data ? by('undated') : aside.refund;
-  const lateRefund = data ? by('late') : 0;
-  const afterRefund = data ? by('after') : 0;
-  const timedIn = owedTimed + refundTimed;
+  // Hoàn tiền (Đợt 3d.5): chỉ khoản ĐÃ DUYỆT mới có thể bù. Đã duyệt + có ngày đã nằm trong dòng tiền (không cộng lần nữa);
+  // về sau ngày thiếu thì không bù được. Chờ hoàn (chưa duyệt / tranh chấp) không bù kỳ nào.
+  const backs = data ? refundBacks(data, sp.today) : [];
+  const bySt = (f: (b: (typeof backs)[number]) => boolean) => sum(backs.filter(f).map((b) => b.amount));
+  const refundUndated = data ? bySt((b) => b.status === 'undated') : 0;
+  const lateRefund = bySt((b) => b.status === 'late');
+  const afterRefund = bySt((b) => b.status === 'counted' && !!b.date && b.date > s.date);
+  const requestedRefund = bySt((b) => b.status === 'requested');
+  const timedIn = owedTimed;
   // Có thể về kịp: chắc về + chưa rõ ngày. Không gồm quá hẹn / quá ngày dự kiến, không gồm khoản về sau ngày thiếu.
   const possible = timedIn + owedUndated + refundUndated;
   const late = owedLate + lateRefund;
   const after = owedAfter + afterRefund;
   // Ngày sớm nhất khoản "về sau" thật sự về (để nói rõ: hẹn trả ngày X).
-  const afterDate = owed.filter((x) => x.promised && !x.late && x.date > s.date).map((x) => x.date).sort()[0];
+  const afterDate = [
+    ...owed.filter((x) => x.promised && !x.late && x.date > s.date).map((x) => x.date),
+    ...backs.filter((b) => b.status === 'counted' && !!b.date && b.date > s.date).map((b) => b.date!),
+  ].sort()[0];
   const cover =
     timedIn >= s.amount ? 'timed' : possible >= s.amount ? 'undated' : possible + late >= s.amount ? 'late' : possible + late + after >= s.amount ? 'after' : 'none';
   // Số thiếu ở ngày bắt đầu thiếu (cùng số với trang chủ).
-  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, cover, timedIn, possible, lateRefund, lateOwed: owedLate, afterRefund, afterOwed: owedAfter, afterDate, temporary: cover === 'timed' };
+  return { kind: s.date <= sp.today ? 'now' : 'later', date: s.date, amount: s.amount, cover, timedIn, possible, lateRefund, lateOwed: owedLate, afterRefund, afterOwed: owedAfter, afterDate, requestedRefund, temporary: cover === 'timed' };
 }
 
 /**

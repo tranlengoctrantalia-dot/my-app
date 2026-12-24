@@ -62,7 +62,10 @@ export function SpendSheet({ sp, onClose, onBudget, onCards, onPlan }: { sp: Spe
         {sp.saving > 0 && group(R.saving, sp.saving, of('saving'))}
         {sp.setAway > 0 && row(R.setAway, sp.setAway, true)}
         <div className="ledger__subtotal">
-          <dt>{R.free}</dt>
+          <dt>
+            {R.free}
+            <Info>{R.freeInfo}</Info>
+          </dt>
           <dd className={sp.free < 0 ? 'neg' : ''}>{money(sp.free)}</dd>
         </div>
         {sp.budgetLeft !== undefined && row(R.budgetLeft, sp.budgetLeft)}
@@ -479,7 +482,7 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                               <b>{x.merchant}</b>
                               <small>
                                 <span className={`tag${x.refund!.status === 'failed' ? ' tag--danger' : ' tag--warn'}`}>
-                                  {x.refund!.status === 'failed' ? L.refund.tagFailed : refundState(data, x) === 'partial' ? L.refund.tagPartial : L.refund.tagPending}
+                                  {x.refund!.status === 'failed' ? L.refund.tagFailed : refundState(data, x) === 'partial' ? L.refund.tagPartial : x.refund!.approved ? L.refund.tagApproved : L.refund.tagPending}
                                 </span>{' '}
                                 {dm(x.refund!.date)}
                               </small>

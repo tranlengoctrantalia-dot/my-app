@@ -20,6 +20,7 @@ export function flowName(f: Flow, people: Parameters<typeof personName>[0]) {
   if (f.kind === 'card') return f.overdue ? t(P.flowCardOverdue, { card: f.label, date: dm(f.due!) }) : t(P.flowCard, { card: f.label });
   if (f.kind === 'saving') return t(P.flowSaving, { name: f.label });
   if (f.kind === 'promise') return t(P.flowPromise, { name: personName(people, f.person) });
+  if (f.kind === 'refund') return t(f.cardId ? P.flowRefundCard : P.flowRefund, { name: f.label });
   return f.label;
 }
 
@@ -27,7 +28,7 @@ export function flowName(f: Flow, people: Parameters<typeof personName>[0]) {
 export function forecastName(f: ForecastFlow, people: Parameters<typeof personName>[0]) {
   if (f.kind === 'flex') return L.buy.causeFlex;
   if (f.kind === 'installment') return t(L.buy.causeInst, { card: f.label });
-  if (f.kind === 'refund') return L.fc.causeRefund;
+  if (f.kind === 'refund') return f.txId ? flowName(f as Flow, people) : L.fc.causeRefund;
   if (f.kind === 'owed') return L.fc.causeOwed;
   return flowName(f as Flow, people);
 }
@@ -67,7 +68,7 @@ export function PayPlanSheet({ onClose, onCards }: { onClose: () => void; onCard
           <small className="muted">{dm(f.date)}</small> {flowName(f, data.settings)}
         </dt>
         <dd>
-          <span className={f.out ? '' : 'pos'}>{(f.out ? '− ' : '+ ') + money(f.amount)}</span>
+          <span className={f.out || f.cardId ? '' : 'pos'}>{(f.out ? '− ' : f.cardId ? '' : '+ ') + money(f.amount)}</span>
           <small className={`payplan__bal ${bal < 0 ? 'neg' : 'muted'}`}>{money(bal)}</small>
         </dd>
       </div>

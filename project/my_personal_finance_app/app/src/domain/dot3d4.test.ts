@@ -8,7 +8,7 @@ import { findDuplicates, keepBoth, resolveDup, sameImport, undoDup } from './ded
 import { balanceLevers, leverDate, simulate } from './forecast';
 import { moneyAside, shortKind } from './home';
 import { canConfirm, checkPeriod, holdTx, matchInstLines, instAmounts, voidTx, type StatementLine } from './reconcile';
-import { refundCover, refundLanding, refundLate, requestRefund } from './refund';
+import { approveRefund, refundCover, refundLanding, refundLate, requestRefund, setRefundPeriod } from './refund';
 import { cardReserve } from './reserve';
 import { keptFields } from './txkeep';
 import type { AppData, Installment, Transaction } from './types';
@@ -251,33 +251,40 @@ describe('P1-4 cùng lần nhập vs khác lần nhập', () => {
 /* ---------------- P1-1 Hoàn tiền quá ngày, về ví hay về thẻ ---------------- */
 describe('P1-1 hoàn tiền: quá ngày dự kiến, nơi nhận', () => {
   // Tiền 4tr; mua 3tr bằng tài khoản ngày 01/12 (còn 1tr); quẹt thẻ 3tr ngày 15/11 → kỳ 12 hạn 25/12 → thiếu 2tr ngày 25/12.
-  const setup = (refund?: { on: 'bank' | 'c'; expect?: string }) => {
+  const setup = (refund?: { on: 'bank' | 'c'; expect?: string; approved?: boolean }) => {
     const wallet = swipe('w', '2026-12-01', 3_000_000, { accountId: 'bank', merchant: 'Khách sạn' });
     const card = swipe('k', '2026-11-15', 3_000_000, { merchant: 'Điện máy' });
     let d = withTx(base(4_000_000), wallet, card);
     if (refund) {
       const t = refund.on === 'bank' ? wallet : card;
-      d = apply(d, [requestRefund(t, 3_000_000, '2026-12-02', refund.expect)]);
+      const r = requestRefund(t, 3_000_000, '2026-12-02', refund.expect);
+      d = apply(d, [refund.approved === false ? r : approveRefund(r, true, '2026-12-03')]);
     }
     return d;
   };
-  const kind = (d: AppData) => shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d)!;
+  const kind = (d: AppData) => shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d);
 
   it('chưa có hoàn: thiếu 2tr ngày 25/12, vẫn thiếu', () => {
-    const s = kind(setup());
+    const s = kind(setup())!;
     expect(s.amount).toBe(2_000_000);
     expect(s.date).toBe('2026-12-25');
     expect(s.cover).toBe('none');
   });
 
-  it('hoàn về ví, dự kiến 20/12 (trước ngày thiếu) → thiếu tạm', () => {
+  it('3d.5: hoàn về ví đã duyệt, dự kiến 20/12 → đã tính vào dòng tiền, hết thiếu 25/12', () => {
     const d = setup({ on: 'bank', expect: '2026-12-20' });
     expect(refundLanding(d, d.transactions.find((t) => t.id === 'w')!, TODAY)).toEqual({ to: 'wallet' });
-    expect(kind(d).cover).toBe('timed');
+    expect(kind(d)).toBeUndefined();
   });
 
-  it('hoàn về ví, chưa rõ ngày → chưa rõ ngày thu về', () => {
-    expect(kind(setup({ on: 'bank' })).cover).toBe('undated');
+  it('3d.5: Chờ hoàn (chưa duyệt) có ngày 20/12 → không bù kỳ nào, vẫn thiếu 2tr', () => {
+    const s = kind(setup({ on: 'bank', expect: '2026-12-20', approved: false }))!;
+    expect(s).toMatchObject({ amount: 2_000_000, cover: 'none', requestedRefund: 3_000_000, timedIn: 0, possible: 0 });
+  });
+
+  it('hoàn về ví đã duyệt, chưa rõ ngày → chưa rõ ngày thu về; chưa duyệt → không tính', () => {
+    expect(kind(setup({ on: 'bank' }))!.cover).toBe('undated');
+    expect(kind(setup({ on: 'bank', approved: false }))!.cover).toBe('none');
   });
 
   it('dự kiến 10/12, hôm nay 14/12 chưa về → quá ngày dự kiến, không tính là nguồn bù chắc chắn', () => {
@@ -285,7 +292,7 @@ describe('P1-1 hoàn tiền: quá ngày dự kiến, nơi nhận', () => {
     const t = d.transactions.find((x) => x.id === 'w')!;
     expect(refundLate(t, TODAY)).toBe(true);
     expect(refundCover(d, t, TODAY, '2026-12-25')).toBe('late');
-    const s = kind(d);
+    const s = kind(d)!;
     expect(s.cover).toBe('late');
     expect(s.timedIn).toBe(0);
     expect(s.lateRefund).toBe(3_000_000);
@@ -296,7 +303,7 @@ describe('P1-1 hoàn tiền: quá ngày dự kiến, nơi nhận', () => {
     const t = d.transactions.find((x) => x.id === 'k')!;
     const land = refundLanding(d, t, TODAY);
     expect(land).toMatchObject({ to: 'card', period: '2027-01', due: '2027-01-25', current: true });
-    const s = kind(d);
+    const s = kind(d)!;
     expect(s.cover).toBe('after');
     expect(s.timedIn).toBe(0);
     expect(s.afterRefund).toBe(3_000_000);
@@ -313,10 +320,10 @@ describe('P1-1 hoàn tiền: quá ngày dự kiến, nơi nhận', () => {
     expect(kind(owe('2026-12-20'))).toMatchObject({ cover: 'timed', timedIn: 2_500_000 });
   });
 
-  it('khoản hoàn đã ghi kỳ ngân hàng trừ (refundPeriod kỳ 12) → bù được hạn 25/12', () => {
+  it('khoản hoàn đã duyệt, chọn kỳ ngân hàng trừ là kỳ 12 → giảm tiền trả thẻ hạn 25/12, hết thiếu', () => {
     let d = setup({ on: 'c', expect: '2026-12-15' });
-    d = apply(d, [{ ...d.transactions.find((x) => x.id === 'k')!, refundPeriod: '2026-12' }]);
-    expect(kind(d).cover).toBe('timed');
+    d = apply(d, [setRefundPeriod(d.transactions.find((x) => x.id === 'k')!, '2026-12')]);
+    expect(kind(d)).toBeUndefined();
   });
 });
 
@@ -327,8 +334,8 @@ describe('P1-2 Thử cân đối', () => {
     d = { ...d, settings: { ...d.settings, promises: { p1: '2026-12-20' } } };
     d = apply(d, [requestRefund(d.transactions[0], 500_000, '2026-12-02', '2026-12-18')]);
     const lv = balanceLevers(d, TODAY);
-    expect(lv.find((l) => l.key === 'owed')).toMatchObject({ date: '2026-12-20', amount: 1_000_000, max: 1_000_000 });
-    expect(lv.find((l) => l.key === 'refund')).toMatchObject({ date: '2026-12-18', to: 'card', cardId: 'c' });
+    expect(lv.find((l) => l.key === 'owed')).toMatchObject({ id: 'owed:p1', date: '2026-12-20', amount: 1_000_000, max: 1_000_000 });
+    expect(lv.find((l) => l.key === 'refund')).toMatchObject({ id: 'refund:k', date: '2026-12-18', to: 'card', cardId: 'c' });
     expect(leverDate(d, lv.find((l) => l.key === 'refund')!)).toBe('2027-01-25');
   });
 
@@ -337,16 +344,16 @@ describe('P1-2 Thử cân đối', () => {
     const fc = (l: Parameters<typeof simulate>[3]) => simulate(d, TODAY, '2026-12', l);
     const before = fc([]).firstShort!.amount;
     expect(before).toBe(2_000_000);
-    expect(fc([{ key: 'owed', amount: 2_000_000, date: '2026-12-26' }]).firstShort?.amount).toBe(2_000_000);
-    expect(fc([{ key: 'owed', amount: 2_000_000, date: '2026-12-24' }]).firstShort).toBeUndefined();
-    expect(fc([{ key: 'owed', amount: 500_000, date: '2026-12-24' }]).firstShort?.amount).toBe(1_500_000);
+    expect(fc([{ key: 'owed', id: 'owed:p1', amount: 2_000_000, date: '2026-12-26' }]).firstShort?.amount).toBe(2_000_000);
+    expect(fc([{ key: 'owed', id: 'owed:p1', amount: 2_000_000, date: '2026-12-24' }]).firstShort).toBeUndefined();
+    expect(fc([{ key: 'owed', id: 'owed:p1', amount: 500_000, date: '2026-12-24' }]).firstShort?.amount).toBe(1_500_000);
   });
 
   it('hoàn về thẻ tính ở hạn kỳ thẻ chứa ngày hoàn, về ví tính đúng ngày về', () => {
     const d = withTx(base(1_000_000), swipe('k', '2026-11-15', 3_000_000));
-    const card = simulate(d, TODAY, '2026-12', [{ key: 'refund', amount: 3_000_000, date: '2026-12-15', to: 'card', cardId: 'c' }]);
+    const card = simulate(d, TODAY, '2026-12', [{ key: 'refund', id: 'refund:k', amount: 3_000_000, date: '2026-12-15', to: 'card', cardId: 'c' }]);
     expect(card.firstShort?.amount).toBe(2_000_000);
-    const wallet = simulate(d, TODAY, '2026-12', [{ key: 'refund', amount: 3_000_000, date: '2026-12-15', to: 'wallet' }]);
+    const wallet = simulate(d, TODAY, '2026-12', [{ key: 'refund', id: 'refund:k', amount: 3_000_000, date: '2026-12-15', to: 'wallet' }]);
     expect(wallet.firstShort).toBeUndefined();
   });
 });

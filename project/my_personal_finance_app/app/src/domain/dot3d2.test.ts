@@ -174,15 +174,17 @@ describe('P1 Tiền để riêng và loại thiếu tiền', () => {
     const d = setCard(d0, confirmHistory(card(d0), '2026-11', ['p10', 'p11'], TODAY));
     const pending = requestRefund(swipe('r', '2026-12-10', 1_000_000, { accountId: 'bank' }), 1_000_000, '2026-12-10');
     d.transactions = [...d.transactions, pending];
-    // Chưa rõ ngày hoàn → không gọi là thiếu tạm (Đợt 3d.3).
-    expect(shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d)!.cover).toBe('undated');
+    // Chờ hoàn (chưa duyệt) → không bù, kể cả khi có ngày dự kiến (Đợt 3d.5).
     d.transactions = d.transactions.map((t) => (t.id === 'r' ? { ...t, refund: { ...t.refund!, expect: '2026-12-20' } } : t));
-    const sp = cashflow(d, TODAY);
-    const k = shortKind(sp, moneyAside(d, TODAY), d)!;
+    const k = shortKind(cashflow(d, TODAY), moneyAside(d, TODAY), d)!;
     expect(k.kind).toBe('later');
     expect(k.date).toBe('2026-12-25');
     expect(k.amount).toBe(500_000);
-    expect(k.temporary).toBe(true);
+    expect(k.temporary).toBe(false);
+    expect(k.requestedRefund).toBe(1_000_000);
+    // Đã duyệt, dự kiến 20/12 → tính vào dòng tiền: hết thiếu ngày 25/12.
+    d.transactions = d.transactions.map((t) => (t.id === 'r' ? { ...t, refund: { ...t.refund!, approved: TODAY } } : t));
+    expect(cashflow(d, TODAY).shortage).toBeUndefined();
     const now = shortKind(cashflow(base(0), TODAY), moneyAside(base(0), TODAY))!;
     expect(now.kind).toBe('now');
   });
