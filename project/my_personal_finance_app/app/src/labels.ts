@@ -43,6 +43,9 @@ export const L = {
       card: 'Thẻ',
       split: 'Chia tiền',
       report: 'Báo cáo',
+      // Giao diện 2.0
+      money: 'Tiền',
+      explore: 'Khám phá',
     },
     // Nút + to ở giữa thanh dưới
     add: 'Thêm khoản chi',
@@ -56,6 +59,8 @@ export const L = {
       settings: 'Cài đặt',
       shared: 'Sổ chung',
       report: 'Báo cáo',
+      money: 'Tiền',
+      explore: 'Khám phá',
     },
     // Các nút tròn góc trên
     account: 'Tôi',
@@ -319,6 +324,27 @@ export const L = {
     colEnd: 'Số dư cuối tháng',
     record: 'Ghi khoản này',
     see: 'Xem kết quả',
+  },
+
+  /* Tab Tiền, Khám phá (TASK-0025) */
+  moneyTab: {
+    transfer: 'Chuyển tiền',
+    cards: 'Thẻ phải trả',
+    cardsInfo: 'Mỗi dòng là một kỳ thẻ còn phải trả, kèm hạn. Đang quẹt = kỳ chưa chốt, số còn đổi. Số lớn là phần còn phải trả, đã trừ phần đã thanh toán.',
+    due: 'Hạn {date}',
+    late: 'Quá hạn {date}',
+    running: 'đang quẹt',
+    paid: 'Đã trả {amount}',
+    afterCards: 'Sau khi chừa tiền thẻ',
+    cardInst: 'Thẻ & Trả góp',
+    refunds: 'Hoàn tiền',
+    refundsSub: 'Đang chờ {amount}',
+    refundExpect: 'Dự kiến {date}',
+    refundLate: 'Quá ngày dự kiến {date}',
+  },
+  explore: {
+    over: 'Đang vượt ngân sách',
+    overSub: '{spent} / {limit}',
   },
 
   /* Mua được không? bản 2.0 (TASK-0022 22A) */
@@ -2765,6 +2791,7 @@ export const L = {
         // TASK-0021 Đợt 2: đổi ngày khi deploy.
         date: '2026-12-14',
         items: [
+          'Thanh dưới mới: Hôm nay · Tiền · Kế hoạch · Khám phá (về màn cũ ở Cá nhân hoá)',
           'Mua được không: màn mới, thử dời kỳ góp mục tiêu',
           'Cập nhật nhanh: nhập số thật các ví, thẻ một lượt, hoàn tác được',
           'Ví: trạng thái từng số, phần chênh để riêng, lịch sử xác nhận',
@@ -2819,6 +2846,7 @@ export const L = {
       },
     ],
     tips: {
+      nav2: { title: 'Mới: ô Tiền', text: 'Ví, thẻ phải trả, Sổ chi, công nợ, hoàn tiền nằm ở đây. Báo cáo ở Khám phá.' },
       goalPlan: { title: 'Mới: Lịch góp', text: 'Đặt số góp mỗi tháng để biết ngày đạt mục tiêu.' },
       quickUpdate: { title: 'Mới: Cập nhật nhanh', text: 'Nhập số thật của các ví, thẻ, mục tiêu một lượt. Ô trống giữ số cũ.' },
       myPart: { title: 'Mới: nhập phần mình', text: 'Gõ phần mình, còn lại tự chia đều.' },

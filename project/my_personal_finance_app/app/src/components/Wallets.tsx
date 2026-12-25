@@ -122,7 +122,7 @@ function groupMoves(moves: Move[]): Move[][] {
   return out;
 }
 
-function AccountLedger({ account: opened, onClose }: { account: Account; onClose: () => void }) {
+export function AccountLedger({ account: opened, onClose }: { account: Account; onClose: () => void }) {
   const { data, dispatch } = useStore();
   const [updating, setUpdating] = useState(false);
   const account = data.accounts.find((a) => a.id === opened.id) ?? opened;

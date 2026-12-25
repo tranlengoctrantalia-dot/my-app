@@ -7,6 +7,9 @@ import { TxForm, type SavedInfo } from './components/TxForm';
 import { CanBuySheet, type BuyFill } from './components/CanBuy';
 import { CanBuyScreen, DelayConfirm } from './components/CanBuy2';
 import { useUi2 } from './ui2';
+import { LineIcon, type LineName } from './components/LineIcon';
+import { Money } from './screens/Money';
+import { Explore } from './screens/Explore';
 import { Overview } from './screens/Overview';
 import { Transactions } from './screens/Transactions';
 import { CardStatement } from './screens/CardStatement';
@@ -36,7 +39,7 @@ const Report = lazy(() => import('./screens/Report').then((m) => ({ default: m.R
 const Shared = lazy(() => import('./screens/Shared'));
 const ImportSheet = lazy(() => import('./components/ImportSheet').then((m) => ({ default: m.ImportSheet })));
 
-export type Tab = 'home' | 'tx' | 'card' | 'budget' | 'split' | 'settings' | 'shared' | 'report' | 'goals' | 'calendar' | 'me';
+export type Tab = 'home' | 'tx' | 'card' | 'budget' | 'split' | 'settings' | 'shared' | 'report' | 'goals' | 'calendar' | 'me' | 'money' | 'explore';
 
 const tabs: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: L.nav.tabs.home, icon: 'home' },
@@ -60,7 +63,17 @@ const titles: Record<Tab, string> = {
   goals: L.goals.title,
   calendar: L.calendar.title,
   me: L.nav.titles.me,
+  money: L.nav.titles.money,
+  explore: L.nav.titles.explore,
 };
+
+/** Thanh dưới của Giao diện 2.0 (TASK-0025): cố định, không đổi theo tính năng đang bật. */
+const tabs2: { id: Tab; label: string; icon: LineName }[] = [
+  { id: 'home', label: L.nav.tabs.home, icon: 'home' },
+  { id: 'money', label: L.nav.tabs.money, icon: 'wallet' },
+  { id: 'budget', label: L.nav.tabs.budget, icon: 'target' },
+  { id: 'explore', label: L.nav.tabs.explore, icon: 'bars' },
+];
 
 // Hướng dẫn 3 bước (Đợt 3d): số to · Ghi nhanh · Mua được không. Phần còn lại nằm trong Hướng dẫn sử dụng.
 // Theo tính năng đang bật: lời giải thích không nhắc tới thẻ / chia tiền khi đã tắt.
@@ -93,7 +106,10 @@ function Main() {
     document.addEventListener('visibilitychange', onShow);
     return () => document.removeEventListener('visibilitychange', onShow);
   }, [dispatch]);
-  const [tab, setTab] = useState<Tab>(joinId && sharedEnabled ? 'shared' : 'home');
+  const ui2 = useUi2();
+  const [rawTab, setTab] = useState<Tab>(joinId && sharedEnabled ? 'shared' : 'home');
+  // Tắt Giao diện 2.0 khi đang ở tab chỉ có trong bản đó: về Hôm nay.
+  const tab: Tab = !ui2 && (rawTab === 'money' || rawTab === 'explore') ? 'home' : rawTab;
   const [spendPeriod, setSpendPeriod] = useState(() => monthOf(todayISO()));
   const [cardPeriod, setCardPeriod] = useState(() => nextDuePeriod(todayISO(), data.settings));
   // Bấm thông báo "nhắc ghi chi tiêu" → mở thẳng bảng ghi khoản.
@@ -126,7 +142,6 @@ function Main() {
   const [incomeFill, setIncomeFill] = useState<{ amount: number; merchant: string; categoryId?: string } | null>(null);
   const [buying, setBuying] = useState(false);
   const [buyFill, setBuyFill] = useState<BuyFill | null>(null);
-  const ui2 = useUi2();
   const BuyView = ui2 ? CanBuyScreen : CanBuySheet;
   // Khoản mua đã ghi xong, chờ xác nhận riêng việc dời kỳ góp mục tiêu (TASK-0022 22A).
   const [delayAsk, setDelayAsk] = useState<{ delay: NonNullable<BuyFill['delay']>; saved: SavedInfo } | null>(null);
@@ -195,12 +210,21 @@ function Main() {
   // Tắt Thẻ chỉ ẩn ô Thẻ ở thanh dưới: cảnh báo sao kê / quá hạn / dư nợ vẫn mở được màn Thẻ (thành màn phụ có nút quay lại)
   // để xử lý nghĩa vụ cũ — không bao giờ điều hướng tới màn trống.
   const hasCard = cardScreenReachable(data);
-  const isSub = (tab === 'card' && last !== 'card') || (tab === 'split' && last !== 'split') || (tab === 'report' && last !== 'report') || tab === 'settings' || tab === 'shared' || tab === 'report' || tab === 'goals' || tab === 'calendar' || tab === 'me';
+  const isSub = (tab === 'card' && (ui2 || last !== 'card')) || (tab === 'split' && (ui2 || last !== 'split')) || (tab === 'report' && (ui2 || last !== 'report')) || (tab === 'tx' && ui2) || tab === 'settings' || tab === 'shared' || tab === 'report' || tab === 'goals' || tab === 'calendar' || tab === 'me';
 
   const navItem = (t: (typeof tabs)[number]) => (
     <button key={t.id} data-tour={t.id} className="nav__item" aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
       <Icon name={t.icon} size={22} />
       <span>{t.label}</span>
+    </button>
+  );
+
+  // Màn phụ vẫn sáng ô cha: Sổ chi, thẻ, công nợ thuộc Tiền; mục tiêu, lịch thuộc Kế hoạch; báo cáo thuộc Khám phá.
+  const parent: Tab = tab === 'tx' || tab === 'card' || tab === 'split' ? 'money' : tab === 'goals' || tab === 'calendar' ? 'budget' : tab === 'report' || tab === 'shared' ? 'explore' : tab;
+  const navItem2 = (x: (typeof tabs2)[number]) => (
+    <button key={x.id} data-tour={x.id} className="nav__item" aria-current={parent === x.id ? 'page' : undefined} onClick={() => setTab(x.id)}>
+      <LineIcon name={x.icon} size={24} />
+      <span>{x.label}</span>
     </button>
   );
 
@@ -211,14 +235,12 @@ function Main() {
           <img src="/icon.svg" alt="" width={32} height={32} />
           <span>{L.nav.brand}</span>
         </div>
-        {navItem(tabs[0])}
-        {navItem(tabs[1])}
+        {ui2 ? tabs2.slice(0, 2).map(navItem2) : tabs.slice(0, 2).map(navItem)}
         <button className="nav__add" aria-label={L.nav.add} onClick={() => setForm('new')}>
           <Icon name="plus" size={30} />
           <span className="nav__add-label">{L.nav.add}</span>
         </button>
-        {navItem(tabs[2])}
-        {navItem(last === 'card' ? tabs[3] : last === 'split' ? splitTab : reportTab)}
+        {ui2 ? tabs2.slice(2).map(navItem2) : [tabs[2], last === 'card' ? tabs[3] : last === 'split' ? splitTab : reportTab].map(navItem)}
       </nav>
       <main className="main">
         <SaveBanner />
@@ -265,6 +287,8 @@ function Main() {
             remindToday={dailyDue(data)}
           />
         )}
+        {tab === 'money' && <Money go={(x) => openSub(x, 'money')} onEdit={edit} onTransfer={() => setForm('transfer')} onPay={(amount, cardId, period) => setPayCard({ amount, cardId, period })} />}
+        {tab === 'explore' && <Explore onEdit={edit} onChat={aiReady() ? () => setChat(true) : undefined} onShared={sharedEnabled && modulesOf(data).shared ? () => openSub('shared', 'explore') : undefined} />}
         {tab === 'tx' && <Transactions period={spendPeriod} setPeriod={setSpendPeriod} onEdit={edit} onAdd={() => setForm('new')} />}
         {tab === 'card' && hasCard && (
           <CardStatement

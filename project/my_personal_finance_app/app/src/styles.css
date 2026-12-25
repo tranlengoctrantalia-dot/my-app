@@ -6055,3 +6055,72 @@ body:has(.pick-bar) .bot {
 .mb-rows b {
   text-align: right;
 }
+
+/* ---------- Thanh dưới, tab Tiền, Khám phá (TASK-0025) ---------- */
+:root[data-ui='2'] .nav {
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+}
+:root[data-ui='2'] .nav__item {
+  min-height: 48px;
+  font-weight: 600;
+}
+:root[data-ui='2'] .card {
+  border-radius: 21px;
+}
+.money-tab__total {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.money-tab__total small {
+  color: var(--muted);
+  font-size: 14px;
+}
+.money-tab__total b {
+  font-size: 32px;
+  letter-spacing: -0.03em;
+}
+.due-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.due-list li {
+  display: grid;
+  grid-template-columns: 1fr auto 56px;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.due-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.due-list .is-late small:first-of-type {
+  color: var(--neg);
+}
+.due-list .btn {
+  min-height: 44px;
+  padding: 0 10px;
+}
+/* Vùng bấm tối thiểu 44px */
+:root[data-ui='2'] :is(.icon-btn, .avatar-btn) {
+  min-width: 44px;
+  min-height: 44px;
+}
+:root[data-ui='2'] :is(.todo__act, .todo__main, .segmented button, .chip, .btn--sm, .link, .back) {
+  min-height: 44px;
+}
+:root[data-ui='2'] .chip {
+  border-radius: 22px;
+}

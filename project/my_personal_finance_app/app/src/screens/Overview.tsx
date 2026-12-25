@@ -31,6 +31,7 @@ import { CatBadge, Icon } from '../components/icons';
 import type { Tab } from '../App';
 import { DriveBanner } from '../sync/DriveCard';
 import { TxRow } from './Transactions';
+import { useUi2 } from '../ui2';
 import { L } from '../labels';
 import { t as tr, Rich } from '../i18n';
 
@@ -104,6 +105,7 @@ export function Overview({
 }) {
   const { data, dispatch } = useStore();
   const { category } = useLookups();
+  const ui2 = useUi2();
   const [salaryOpen, setSalaryOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [paying, setPaying] = useState<CardReserve | null>(null);
@@ -240,7 +242,7 @@ export function Overview({
           </button>
         </div>
       </section>
-      <NewTip id="homeAsk" target="[data-home-ask]" />
+      {ui2 ? <NewTip id="nav2" target=".nav [data-tour='money']" /> : <NewTip id="homeAsk" target="[data-home-ask]" />}
 
       <div className="today-acts">
         <button className="btn btn--primary" data-tour="quick" onClick={onAdd}>
