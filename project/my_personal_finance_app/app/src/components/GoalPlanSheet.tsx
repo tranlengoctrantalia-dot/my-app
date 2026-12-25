@@ -124,8 +124,10 @@ export function GoalPlanSheet({ goal, onClose }: { goal: Goal; onClose: () => vo
         </div>
         <label className="switch-row">
           <span>
-            {P.flexible}
-            <Info>{P.flexibleInfo}</Info>
+            <span>
+              {P.flexible}
+              <Info>{P.flexibleInfo}</Info>
+            </span>
           </span>
           <input type="checkbox" checked={flexible} onChange={(e) => setFlexible(e.target.checked)} />
         </label>

@@ -5,6 +5,8 @@ import type { Transaction } from './domain/types';
 import { downloadBackup, useStore } from './store';
 import { TxForm, type SavedInfo } from './components/TxForm';
 import { CanBuySheet, type BuyFill } from './components/CanBuy';
+import { CanBuyScreen, DelayConfirm } from './components/CanBuy2';
+import { useUi2 } from './ui2';
 import { Overview } from './screens/Overview';
 import { Transactions } from './screens/Transactions';
 import { CardStatement } from './screens/CardStatement';
@@ -124,6 +126,10 @@ function Main() {
   const [incomeFill, setIncomeFill] = useState<{ amount: number; merchant: string; categoryId?: string } | null>(null);
   const [buying, setBuying] = useState(false);
   const [buyFill, setBuyFill] = useState<BuyFill | null>(null);
+  const ui2 = useUi2();
+  const BuyView = ui2 ? CanBuyScreen : CanBuySheet;
+  // Khoản mua đã ghi xong, chờ xác nhận riêng việc dời kỳ góp mục tiêu (TASK-0022 22A).
+  const [delayAsk, setDelayAsk] = useState<{ delay: NonNullable<BuyFill['delay']>; saved: SavedInfo } | null>(null);
   // Ghi nhanh: lưu xong hiện "Đã lưu · Hoàn tác · Ghi tiếp" vài giây.
   const [saved, setSaved] = useState<SavedInfo | null>(null);
   useEffect(() => {
@@ -131,12 +137,19 @@ function Main() {
     const id = setTimeout(() => setSaved(null), 6000);
     return () => clearTimeout(id);
   }, [saved]);
+  const patchLess = (id: string, less?: Record<string, number>) => {
+    const g = dataRef.current.goals?.find((x) => x.id === id);
+    if (!g) return;
+    const { less: _old, ...rest } = g;
+    dispatch({ type: 'upsertGoal', goal: less && Object.keys(less).length ? { ...rest, less } : rest });
+  };
   const undoSaved = () => {
     if (!saved) return;
     if (saved.recurringId) dispatch({ type: 'deleteRecurring', id: saved.recurringId });
     if (saved.instId) dispatch({ type: 'deleteInstallment', id: saved.instId });
     if (saved.instCategoryId) dispatch({ type: 'deleteCategory', id: saved.instCategoryId });
     if (saved.txId) dispatch({ type: 'deleteTx', id: saved.txId });
+    if (saved.goalLess) patchLess(saved.goalLess.id, saved.goalLess.less);
     setSaved(null);
   };
   // Khoản vừa ghi cùng ngày nhập số dư: hỏi ngay một câu, bỏ qua thì vẫn nằm ở Ví của bạn (TASK-0023).
@@ -312,7 +325,7 @@ function Main() {
       {newLoan && <LoanForm onClose={() => setNewLoan(false)} />}
       {incomeFill && <TxForm initialKind="income" fill={incomeFill} onSaved={setSaved} onClose={() => setIncomeFill(null)} />}
       {buying && (
-        <CanBuySheet
+        <BuyView
           onClose={() => setBuying(false)}
           onRecord={(f) => {
             setBuying(false);
@@ -320,7 +333,30 @@ function Main() {
           }}
         />
       )}
-      {buyFill && <TxForm fill={buyFill} onSaved={setSaved} onClose={() => setBuyFill(null)} />}
+      {buyFill && (
+        <TxForm
+          fill={buyFill}
+          onSaved={(info) => {
+            setSaved(info);
+            if (buyFill.delay) setDelayAsk({ delay: buyFill.delay, saved: info });
+          }}
+          onClose={() => setBuyFill(null)}
+        />
+      )}
+      {delayAsk && (
+        <DelayConfirm
+          delay={delayAsk.delay}
+          name={data.goals?.find((g) => g.id === delayAsk.delay.goalId)?.name ?? ''}
+          onYes={() => {
+            const { goalId, less } = delayAsk.delay;
+            const before = data.goals?.find((g) => g.id === goalId)?.less;
+            patchLess(goalId, less);
+            setSaved({ ...delayAsk.saved, label: L.buy2.doneBoth, goalLess: { id: goalId, less: before } });
+            setDelayAsk(null);
+          }}
+          onClose={() => setDelayAsk(null)}
+        />
+      )}
       {newAsk && !saved && !form && (
         <div className="ask-pop" role="status">
           <AskRow ask={newAsk} />

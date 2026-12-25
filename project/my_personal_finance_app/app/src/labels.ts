@@ -321,6 +321,53 @@ export const L = {
     see: 'Xem kết quả',
   },
 
+  /* Mua được không? bản 2.0 (TASK-0022 22A) */
+  buy2: {
+    price: 'Giá món đồ',
+    canSpend: 'Tiêu thêm được {amount}',
+    enter: 'Nhập giá để xem kế hoạch thay đổi thế nào.',
+    tryCard: 'Nhập giá để thử thẻ',
+    tryCardHint: 'Kiểm tra cả hạn mức và tiền trả thẻ.',
+    more: 'Thêm',
+    options: 'Tuỳ chọn',
+    inst: 'Trả góp',
+    mine: 'mình chịu {amount}',
+    due: 'Trả thẻ {date}',
+    million: '{n} triệu',
+    overLimit: 'Vượt hạn mức thẻ',
+    unsure: 'Chưa kết luận được',
+    askLink: 'Tiền góp {goal} lấy từ đâu?',
+    trade: 'Cần đánh đổi',
+    cut: 'Cần giảm chi {amount} trước {date} để giữ kế hoạch.',
+    goalsKept: 'Mục tiêu vẫn đúng hẹn.',
+    delayed: 'Lùi mục tiêu',
+    delayReach: '{goal}: đạt {from} → {to}',
+    delayLess: 'Kỳ {date} góp {before} → {after}.',
+    tryMove: 'Thử dời mục tiêu',
+    change: 'Đổi phương án',
+    how: 'Xem cách tính',
+    howTitle: 'Cách tính',
+    howInfo: 'Tính tới hết {month}. Lương, chi cố định và ăn tiêu theo ngân sách là dự kiến. Hoàn tiền đang chờ và tiền người khác nợ không được cộng. Tiền mục tiêu đang giữ đã trừ khỏi tiền ban đầu.',
+    lowest: 'Còn lại ít nhất',
+    start: 'Tiền ban đầu, sau khi mua',
+    left: 'còn {amount}',
+    goalFlow: 'Góp {goal}',
+    moveTitle: 'Chọn kỳ góp muốn dời',
+    moveInfo: 'Chỉ giảm một kỳ góp. Các kỳ sau giữ mức cũ, không tự góp bù. App không tự chọn mục tiêu nào.',
+    locked: 'Đang khoá',
+    noTurn: 'Không có kỳ góp trước {date}',
+    tooSmall: 'Chỉ góp {max}, chưa đủ bù',
+    stillShort: 'Góp ít đi vẫn thiếu',
+    reach: 'đạt {date}',
+    keep: 'Giữ mục tiêu, giảm chi {amount}',
+    confirmTitle: 'Dời kỳ góp {goal}?',
+    turn: 'Kỳ góp {date}',
+    reachRow: 'Ngày đạt',
+    keepPlan: 'Giữ lịch góp',
+    confirm: 'Dời kỳ góp',
+    doneBoth: 'Đã ghi và dời kỳ góp',
+  },
+
   /* Xem cách cân đối (khi Có thể chi hôm nay = 0) */
   /* Dự báo dòng tiền nhiều tháng + thử cân đối (TASK-0021 Đợt 3c) */
   fc: {
@@ -1570,6 +1617,8 @@ export const L = {
     nickname: 'Tên gọi (chỉ lưu trên máy này)',
     theme: 'Nền',
     themes: { light: 'Sáng', dark: 'Tối', system: 'Theo hệ thống' },
+    ui2: 'Giao diện 2.0',
+    ui2Info: 'Tắt để dùng màn hình cũ. Dữ liệu không đổi.',
   },
 
   /* ============ HƯỚNG DẪN SỬ DỤNG (Cài đặt → Hướng dẫn sử dụng) ============ */
@@ -2716,6 +2765,7 @@ export const L = {
         // TASK-0021 Đợt 2: đổi ngày khi deploy.
         date: '2026-12-14',
         items: [
+          'Mua được không: màn mới, thử dời kỳ góp mục tiêu',
           'Cập nhật nhanh: nhập số thật các ví, thẻ một lượt, hoàn tác được',
           'Ví: trạng thái từng số, phần chênh để riêng, lịch sử xác nhận',
           'Mục tiêu: lịch góp, ngày dự kiến đạt, ghim, thứ tự ưu tiên',

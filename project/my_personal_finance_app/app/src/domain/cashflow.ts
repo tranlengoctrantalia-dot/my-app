@@ -16,7 +16,7 @@
  * một lần (chừa), trả thẻ là chuyển tiền (không phải chi) → không tính trùng.
  */
 import { budgetReport, live, salaryState, monthOf, monthRange, sum, accountBalance } from './calc';
-import { planFlows } from './goalBook';
+import { planFlows, savingReleased } from './goalBook';
 import { heldForGoals, type HeldMoney } from './goalMoney';
 import { cardReserves, isSaveCategory, saveGoal, type CardReserve } from './reserve';
 import { refundBacks } from './refund';
@@ -218,13 +218,19 @@ export function cashflow(data: AppData, today: ISODate, opt: CashflowOptions = {
   const fixed = sum(fixedRows.map((x) => x.remaining));
 
   const goal = saveGoal(data, month);
+  // Đã đồng ý góp ít đi một kỳ (TASK-0022 22A): phần ấy thôi chừa.
+  const released = opt.noPlans ? 0 : savingReleased(data, today, month, goal.missing);
+  const saveLeft = goal.missing - released;
+  let cut = released;
   for (const l of goal.lines) {
-    const left = Math.max(0, l.target - l.done);
+    const need = Math.max(0, l.target - l.done);
+    const left = need - Math.min(cut, need);
+    cut -= need - left;
     if (left > 0) flows.push({ date: today, kind: 'saving', label: cat.get(l.categoryId)?.name ?? '', amount: left, out: true, categoryId: l.categoryId });
   }
 
   // Lịch góp mục tiêu tháng này (TASK-0024): chỉ phần ngân sách Để dành chưa che, đúng ngày góp.
-  const plans = opt.noPlans ? [] : planFlows(data, today, month, goal.missing);
+  const plans = opt.noPlans ? [] : planFlows(data, today, month, saveLeft);
   for (const p of plans) flows.push({ date: p.date, kind: 'saving', label: p.name, amount: p.amount, out: true, goalId: p.goalId });
 
   const reserves = cardReserves(data, today);
@@ -249,7 +255,7 @@ export function cashflow(data: AppData, today: ISODate, opt: CashflowOptions = {
   // Tiền mục tiêu còn nằm trong ví, giữ qua các tháng tới khi rút (P0-09).
   const held = heldForGoals(data, today);
   const setAway = opt.held ?? held.est;
-  const saving = goal.missing + sum(plans.map((p) => p.amount));
+  const saving = saveLeft + sum(plans.map((p) => p.amount));
   const free = cash - fixed - cards - saving - setAway;
 
   const flex = [...r.rows, ...r.unbudgeted].filter((x) => cat.get(x.categoryId)?.kind === 'spend');

@@ -7,6 +7,7 @@ import { CrashGuard } from './components/Crash';
 import { StoreProvider } from './store';
 import { DriveSyncProvider } from './sync/DriveSync';
 import { applyStoredTheme } from './theme';
+import { applyUi2 } from './ui2';
 import { trackVisualViewport } from './viewport';
 import '@fontsource/montserrat/300.css';
 import '@fontsource/montserrat/400.css';
@@ -30,6 +31,7 @@ window.addEventListener('vite:preloadError', (e) => {
 (window as { __vgBooted?: boolean }).__vgBooted = true;
 
 applyStoredTheme();
+applyUi2();
 trackVisualViewport();
 
 createRoot(document.getElementById('root')!).render(

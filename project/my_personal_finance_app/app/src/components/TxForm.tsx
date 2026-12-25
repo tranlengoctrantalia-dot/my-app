@@ -43,6 +43,8 @@ export interface SavedInfo {
   instId?: string;
   instCategoryId?: string;
   recurringId?: string;
+  /** Đã dời kỳ góp mục tiêu cùng lúc: phần góp ít đi trước đó, để hoàn tác. */
+  goalLess?: { id: string; less?: Record<string, number> };
   label: string;
 }
 

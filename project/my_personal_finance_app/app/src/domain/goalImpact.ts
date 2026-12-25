@@ -3,9 +3,10 @@
  * Chạy dự báo hai lần cùng đầu vào, trước và sau khi mua, có thêm lịch góp. Thiếu khoản bắt buộc / nguồn trả thì theo `canBuy`,
  * không đem mục tiêu ra bù. Không tự chọn mục tiêu nào phải nhường.
  */
-import { sum } from './calc';
+import { monthOf } from './calc';
 import { canBuy, withPurchase, type BuyInput, type BuyResult } from './canbuy';
 import { forecast, type ForecastFlow } from './forecast';
+import { coveredBy } from './goalBook';
 import { contributions, delayFor, reachDate, type BudgetLink, type DelayResult, type GoalState } from './goalPlan';
 import type { AppData, ISODate } from './types';
 
@@ -40,40 +41,70 @@ export interface Run {
   /** Số dư cuối ngày thấp nhất. */
   low: number;
   shortOn?: ISODate;
+  /** Tiền đầu kỳ (đã trừ tiền mục tiêu đang giữ) và từng khoản theo ngày, để giải thích cách tính. */
+  start: number;
+  rows: RunRow[];
+}
+
+export type RunFlow = (ForecastFlow & { goalId?: undefined }) | { goalId: string; date: ISODate; amount: number; out: true };
+export interface RunRow {
+  flow: RunFlow;
+  /** Còn lại sau khoản này. */
+  left: number;
 }
 
 /** Số dư chạy theo ngày, có thêm lịch góp. Khoản góp trong ngân sách thay cho phần Để dành cùng tháng, không cộng trùng. */
-export function run(data: AppData, today: ISODate, until: string, goals: PlannedGoal[], unknownAs: BudgetLink): Run {
-  const fc = forecast(data, today, until, { noPlans: true });
+export function run(data: AppData, today: ISODate, until: string, goals: PlannedGoal[], unknownAs: BudgetLink, cashDelta = 0): Run {
+  const fc = forecast(data, today, until, { noPlans: true, cashDelta });
   const saving = new Map<string, number>();
   for (const f of fc.flows) if (f.kind === 'saving') saving.set(f.month, (saving.get(f.month) ?? 0) + f.amount);
-  const flows: Pick<ForecastFlow, 'date' | 'amount' | 'out'>[] = fc.flows.filter((f) => f.kind !== 'saving');
+  const flows: RunFlow[] = fc.flows.filter((f) => f.kind !== 'saving').map((f) => ({ ...f, goalId: undefined }));
   const covered = new Map<string, number>();
-  for (const g of goals)
+  for (const g of goals) {
+    const months = new Set<string>();
     for (const c of contributions(g.state, today)) {
       const m = c.date.slice(0, 7);
       if (m > until) break;
-      flows.push({ date: c.date, amount: c.amount, out: true });
-      if ((g.link ?? unknownAs) === 'inBudget') covered.set(m, (covered.get(m) ?? 0) + c.amount);
+      flows.push({ goalId: g.id, date: c.date, amount: c.amount, out: true });
+      months.add(m);
     }
+    if ((g.link ?? unknownAs) !== 'inBudget') continue;
+    for (const d of Object.keys(g.state.less ?? {})) if (d >= today && d.slice(0, 7) <= until) months.add(d.slice(0, 7));
+    for (const m of months) covered.set(m, (covered.get(m) ?? 0) + coveredBy(g.state, today, m));
+  }
   // Phần ngân sách Để dành chưa có lịch góp nào nhận: vẫn chừa như dự báo hiện tại.
   for (const f of fc.flows) {
     if (f.kind !== 'saving') continue;
     const cut = Math.min(f.amount, covered.get(f.month) ?? 0);
     covered.set(f.month, (covered.get(f.month) ?? 0) - cut);
-    if (f.amount > cut) flows.push({ ...f, amount: f.amount - cut });
+    if (f.amount > cut) flows.push({ ...f, goalId: undefined, amount: f.amount - cut });
   }
   const days = [...new Set(flows.map((f) => f.date))].sort();
   let bal = fc.start;
   let low = bal;
   let shortOn = bal < 0 ? today : undefined;
+  const rows: RunRow[] = [];
   for (const day of days) {
-    bal += sum(flows.filter((f) => f.date === day).map((f) => (f.out ? -f.amount : f.amount)));
+    // Cùng ngày: tiền vào trước, xét số cuối ngày.
+    for (const flow of flows.filter((f) => f.date === day).sort((a, b) => Number(a.out) - Number(b.out))) {
+      bal += flow.out ? -flow.amount : flow.amount;
+      rows.push({ flow, left: bal });
+    }
     low = Math.min(low, bal);
     if (bal < 0) shortOn ??= day;
   }
-  return { low, shortOn };
+  return { low, shortOn, start: fc.start, rows };
 }
+
+/** Chưa nhập số dư ví nào: tiền lấy từ Cài đặt, khoản mua thử phải trừ tay (như `canBuy`). */
+const cashDeltaOf = (data: AppData, x: BuyInput) => {
+  const src = data.accounts.find((a) => a.id === x.accountId);
+  return src && src.kind !== 'credit' && !data.accounts.some((a) => a.kind !== 'credit' && a.balanceAdjust !== undefined) ? -x.amount : 0;
+};
+
+/** Dòng tiền sau khi mua, để xem cách tính. */
+export const runAfter = (data: AppData, today: ISODate, x: BuyInput, until: string, goals: PlannedGoal[]): Run =>
+  run(withPurchase(data, today, x), today, until, goals, 'inBudget', cashDeltaOf(data, x));
 
 export function goalImpact(data: AppData, today: ISODate, x: BuyInput, goals: PlannedGoal[]): GoalImpact {
   const buy = canBuy(data, today, x);
@@ -84,7 +115,7 @@ export function goalImpact(data: AppData, today: ISODate, x: BuyInput, goals: Pl
   if (!planned.length) return { status: 'noPlan', buy, goals: keep, ask: [] };
 
   const sim = withPurchase(data, today, x);
-  const both = (['inBudget', 'separate'] as const).map((as) => ({ before: run(data, today, buy.until, planned, as), after: run(sim, today, buy.until, planned, as) }));
+  const both = (['inBudget', 'separate'] as const).map((as) => ({ before: run(data, today, buy.until, planned, as), after: run(sim, today, buy.until, planned, as, cashDeltaOf(data, x)) }));
   const unknown = planned.filter((g) => !g.link).map((g) => g.id);
   const short = (r: Run) => Math.max(0, -r.low);
   // Chưa rõ quan hệ với ngân sách mà hai cách cho kết quả khác nhau: hỏi, không tự chọn.
@@ -103,4 +134,25 @@ export function goalImpact(data: AppData, today: ISODate, x: BuyInput, goals: Pl
     goals: goals.map((g) => ({ id: g.id, reach: reachDate(g.state, today), ...(g.flexible === false ? { locked: true } : { delay: delayFor(g.state, today, need, after.shortOn!) }) })),
     ask: [],
   };
+}
+
+export interface DelayTrial {
+  delay: Extract<DelayResult, { ok: true }>;
+  /** Phần góp ít đi của mục tiêu sau khi đồng ý (thay cho `Goal.less`). */
+  less: Record<ISODate, number>;
+  /** Tính lại cả kế hoạch với kỳ góp mới. */
+  impact: GoalImpact;
+  /** Tính lại thì không còn thiếu. */
+  solved: boolean;
+}
+
+/** Thử dời đúng mục tiêu người dùng chọn rồi chạy lại từ đầu, không suy ra từ phép trừ. Mục tiêu khoá thì không có phương án. */
+export function tryDelay(data: AppData, today: ISODate, x: BuyInput, goals: PlannedGoal[], id: string, base = goalImpact(data, today, x, goals)): DelayTrial | undefined {
+  const delay = base.goals.find((g) => g.id === id)?.delay;
+  const goal = goals.find((g) => g.id === id);
+  if (!delay?.ok || !goal?.state.plan) return undefined;
+  const done = monthOf(delay.date) === monthOf(today) ? Math.max(0, goal.state.doneThisMonth ?? 0) : 0;
+  const less = { ...goal.state.less, [delay.date]: goal.state.plan.amount - done - delay.after };
+  const impact = goalImpact(data, today, x, goals.map((g) => (g.id === id ? { ...g, state: { ...g.state, less } } : g)));
+  return { delay, less, impact, solved: impact.status === 'ok' || (impact.status === 'noPlan' && delay.after === 0) };
 }

@@ -39,6 +39,26 @@ export function goalState(data: AppData, g: Goal, today: ISODate): GoalState {
 
 export const goalContributions = (data: AppData, g: Goal, today: ISODate): Contribution[] => contributions(goalState(data, g, today), today);
 
+/** Góp của một mục tiêu trong tháng: theo lịch gốc, và sau phần đã đồng ý góp ít đi. */
+function monthDue(state: GoalState, today: ISODate, month: PeriodKey) {
+  const of = (s: GoalState) => sum(contributions(s, today).filter((c) => monthOf(c.date) === month).map((c) => c.amount));
+  const now = of(state);
+  return { now, full: state.less ? Math.max(now, of({ ...state, less: undefined })) : now };
+}
+
+/** Ngân sách Để dành tháng đó mà các lịch góp đã nhận, kể cả phần đã đồng ý góp ít đi (phần ấy không phải chừa nữa). */
+export const coveredBy = (state: GoalState, today: ISODate, month: PeriodKey) => monthDue(state, today, month).full;
+
+/** Phần ngân sách Để dành được thôi chừa vì người dùng đã đồng ý góp ít đi ở mục tiêu thuộc ngân sách này. */
+export function savingReleased(data: AppData, today: ISODate, month: PeriodKey, budgetLeft: number): number {
+  const goals = (data.goals ?? []).filter((g) => g.less && g.link !== 'separate' && Object.keys(g.less).some((d) => monthOf(d) === month));
+  if (!goals.length || budgetLeft <= 0) return 0;
+  const all = (data.goals ?? []).filter((g) => g.link !== 'separate' && (g.plan || g.extras?.length)).map((g) => monthDue(goalState(data, g, today), today, month));
+  const full = sum(all.map((x) => x.full));
+  const now = sum(all.map((x) => x.now));
+  return budgetLeft - Math.min(budgetLeft, Math.max(budgetLeft, full) - (full - now));
+}
+
 export interface PlanFlow {
   goalId: string;
   name: string;

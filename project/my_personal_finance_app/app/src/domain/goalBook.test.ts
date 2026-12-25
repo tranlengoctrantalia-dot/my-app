@@ -65,6 +65,16 @@ describe('ngân sách Để dành', () => {
     expect(linksToAsk(make([goal('g', { plan: plan(3 * M) })]), TODAY, '2027-01', 2 * M)).toEqual(['g']);
     expect(linksToAsk(make([goal('g', { plan: plan(3 * M), link: 'separate' })]), TODAY, '2027-01', 2 * M)).toEqual([]);
   });
+  it('đã đồng ý góp ít đi: ngân sách Để dành tháng đó giảm đúng phần ấy, tháng khác giữ nguyên', () => {
+    const at = (link: Goal['link'], save: number) => {
+      const d = make([goal('g', { plan: plan(M, 5), link, less: { '2027-01-05': 600_000 } })], 20 * M, save);
+      return forecast(d, TODAY, '2027-02').months.map((m) => m.saving);
+    };
+    expect(at('inBudget', M)).toEqual([M, 400_000, M]);
+    expect(at('inBudget', 2 * M)).toEqual([2 * M, 1_400_000, 2 * M]);
+    expect(at('inBudget', 500_000)).toEqual([500_000, 500_000, M].map((v, i) => (i === 1 ? 400_000 : v)));
+    expect(at('separate', M)).toEqual([M, 1_400_000, 2 * M]);
+  });
   it('dòng tiền và dự báo có lịch góp đúng một lần', () => {
     const at = (x: Partial<Goal>, save: number) => {
       const d = make([goal('g', x)], 20 * M, save);

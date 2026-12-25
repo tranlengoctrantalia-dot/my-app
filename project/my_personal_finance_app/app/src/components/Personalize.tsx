@@ -9,7 +9,8 @@ import { useStore } from '../store';
 import type { ThemeMode } from '../theme';
 import { LookPicker } from './LookPicker';
 import { resetTours } from './Tour';
-import { Card } from './ui';
+import { Card, Info } from './ui';
+import { setUi2, useUi2 } from '../ui2';
 import { NewTip } from './WhatsNew';
 import { L } from '../labels';
 
@@ -44,6 +45,7 @@ export function ModuleSwitches({
 
 export function Personalize({ theme }: { theme: [ThemeMode, (m: ThemeMode) => void] }) {
   const { data, dispatch } = useStore();
+  const ui2 = useUi2();
   const mods = modulesOf(data);
   const hasCard = data.accounts.some((a) => a.kind === 'credit');
   return (
@@ -58,6 +60,15 @@ export function Personalize({ theme }: { theme: [ThemeMode, (m: ThemeMode) => vo
       <NewTip id="modules" target="[data-modules]" />
       <Card title={P.lookTitle}>
         <LookPicker theme={theme} />
+        <label className="switch-row module-row">
+          <span>
+            <b>
+              {L.look.ui2}
+              <Info>{L.look.ui2Info}</Info>
+            </b>
+          </span>
+          <input type="checkbox" checked={ui2} onChange={(e) => setUi2(e.target.checked)} />
+        </label>
       </Card>
       <button type="button" className="btn btn--block" onClick={resetTours}>
         {P.tourAgain}

@@ -1,7 +1,7 @@
 /** TASK-0022 22A — tác động của khoản mua lên mục tiêu, theo bảng ca nghiệp vụ. Số giả. */
 import { describe, expect, it } from 'vitest';
 import { starterData } from '../data/starter';
-import { goalImpact, type PlannedGoal } from './goalImpact';
+import { goalImpact, tryDelay, type PlannedGoal } from './goalImpact';
 import type { AppData, Goal } from './types';
 
 const K = 1_000;
@@ -104,4 +104,28 @@ it('ca 16: không đổi dữ liệu đầu vào', () => {
   go(d, 900 * K, g);
   go(d, 900 * K, g, 'the');
   expect([d, g]).toEqual(copy);
+});
+
+describe('thử dời một kỳ góp rồi tính lại cả kế hoạch', () => {
+  const x = { amount: 900 * K, categoryId: 'food', accountId: 'vi' };
+  it('khoản riêng: góp 400k kỳ 05/01 thì hết thiếu, đạt 05/03', () => {
+    const r = tryDelay(make(1.3 * M), TODAY, x, [quy()], 'quy')!;
+    expect(r).toMatchObject({ solved: true, less: { '2027-01-05': 600 * K }, impact: { status: 'ok', left: 0, goals: [{ reach: '2027-03-05' }] } });
+  });
+  it('thuộc ngân sách Để dành: ngân sách tháng đó cũng giảm theo, không chừa lại phần đã đồng ý góp ít', () => {
+    const d = make(1.3 * M, { budgets: budget(M) as AppData['budgets'] });
+    const r = tryDelay(d, TODAY, x, [quy({ link: 'inBudget' })], 'quy')!;
+    expect(r).toMatchObject({ solved: true, impact: { status: 'ok', left: 0 } });
+  });
+  it('mục tiêu khoá, hoặc kỳ góp không đủ bù: không có phương án', () => {
+    expect(tryDelay(make(1.3 * M), TODAY, x, [quy({ flexible: false })], 'quy')).toBeUndefined();
+    expect(tryDelay(make(1.7 * M), TODAY, x, [quy(), trip], 'dulich')).toBeUndefined();
+  });
+});
+
+it('chưa nhập số dư ví nào (tiền lấy từ Cài đặt): khoản mua vẫn bị trừ khi xét mục tiêu', () => {
+  const d = make(0, { goals: [{ ...saved, deposits: [] }] });
+  const e = { ...d, accounts: d.accounts.map((a) => ({ ...a, balanceAdjust: undefined })), settings: { ...d.settings, cashOnHand: 1.3 * M } } as AppData;
+  expect(go(e, 200 * K, [quy()])).toMatchObject({ status: 'ok', left: 100 * K });
+  expect(go(e, 900 * K, [quy()])).toMatchObject({ status: 'tradeoff', left: -600 * K });
 });

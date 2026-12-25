@@ -27,7 +27,7 @@ export function fitGoals(data: AppData, today: ISODate): Record<string, GoalFit>
   const out: Record<string, GoalFit> = {};
   const used: PlannedGoal[] = [];
   const active = list.filter((g) => contributions(g.state, today).length);
-  let last = active.length ? run(data, today, until, [], 'inBudget') : { low: 0, shortOn: undefined };
+  let last = active.length ? run(data, today, until, [], 'inBudget') : { low: 0, shortOn: undefined, start: 0, rows: [] };
   const had = last.low < 0;
   for (const g of list) {
     const reach = reachDate(g.state, today);
