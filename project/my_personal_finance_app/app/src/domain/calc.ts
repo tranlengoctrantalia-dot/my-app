@@ -33,10 +33,18 @@ export function monthRange(period: PeriodKey): { start: ISODate; end: ISODate } 
 
 /** Kỳ sao kê thẻ (tháng đến hạn trả) mà một giao dịch thuộc về — chỉ dùng cho thẻ tín dụng. */
 export function periodOf(date: ISODate, cutoffDay: number): PeriodKey {
+  const key = `${date}|${cutoffDay}`;
+  const hit = periodCache.get(key);
+  if (hit) return hit;
   const [y, m, d] = date.split('-').map(Number);
-  if (d <= cutoffDay) return periodKey(y, m);
-  return m === 12 ? periodKey(y + 1, 1) : periodKey(y, m + 1);
+  const out = d <= cutoffDay ? periodKey(y, m) : m === 12 ? periodKey(y + 1, 1) : periodKey(y, m + 1);
+  if (periodCache.size > 20_000) periodCache.clear();
+  periodCache.set(key, out);
+  return out;
 }
+
+/** Chỉ phụ thuộc ngày + ngày chốt nên nhớ được mãi. */
+const periodCache = new Map<string, PeriodKey>();
 
 export interface PeriodInfo {
   period: PeriodKey;
@@ -117,6 +125,34 @@ export function cardSettings(data: AppData, cardId?: string): Settings {
 /** Kỳ sao kê của một khoản: kỳ đã gán khi đối soát (`statementPeriod`), không thì theo ngày giao dịch + ngày chốt của thẻ đó. */
 export const stmtPeriodOf = (data: AppData, t: Transaction): PeriodKey => t.statementPeriod ?? periodOf(t.date, cardSettings(data, t.accountId).cutoffDay);
 
+/**
+ * Nhớ kết quả theo đối tượng dữ liệu: mỗi lần dựng màn hình hỏi lại hàng trăm lần mà dữ liệu không đổi.
+ * Dữ liệu đổi (kể cả thay giao dịch / thẻ / số sao kê tại chỗ) thì tính lại.
+ */
+function perData<T>(compute: (data: AppData) => T): (data: AppData) => T {
+  const cache = new WeakMap<AppData, { sig: readonly unknown[]; out: T }>();
+  return (data) => {
+    const sig = [data.settings, data.settings.cardSettled, data.accounts.length, data.installments.length, ...data.accounts, ...data.accounts.map((a) => a.confirmed), ...data.installments, ...data.transactions];
+    const hit = cache.get(data);
+    if (hit && hit.sig.length === sig.length && hit.sig.every((x, i) => x === sig[i])) return hit.out;
+    const out = compute(data);
+    cache.set(data, { sig, out });
+    return out;
+  };
+}
+
+/** Giao dịch còn hiệu lực, chia theo kỳ sao kê. */
+const txByStatement = perData((data) => {
+  const out = new Map<PeriodKey, Transaction[]>();
+  for (const t of live(data)) {
+    const p = stmtPeriodOf(data, t);
+    const list = out.get(p);
+    if (list) list.push(t);
+    else out.set(p, [t]);
+  }
+  return out;
+});
+
 /** Kỳ của dòng sao kê mà khoản này đã được người dùng xác nhận khớp (`reconciled` = "kỳ|ngày|số tiền|nơi chi"). */
 export const matchedPeriod = (t: Transaction): PeriodKey | undefined => t.reconciled?.match(/^(\d{4}-\d{2})\|/)?.[1];
 
@@ -147,7 +183,7 @@ export function pinOnCutoff(before: AppData, after: AppData): AppData {
 
 /** Giao dịch thuộc kỳ sao kê `period` (mỗi thẻ theo ngày chốt của thẻ đó; kỳ đã gán khi đối soát được ưu tiên). */
 export function txInStatement(data: AppData, period: PeriodKey): Transaction[] {
-  return live(data).filter((t) => stmtPeriodOf(data, t) === period);
+  return txByStatement(data).get(period)?.slice() ?? [];
 }
 
 /** Các kỳ hạn trả góp hay gặp. */
@@ -308,7 +344,9 @@ type LateRefund = { cardId: string; period: PeriodKey; amount: number; held?: 'i
  * kỳ trước (không nằm trong sao kê kỳ sau nữa). Trả về: id khoản hoàn → kỳ được trừ + số tiền được trừ.
  * `held` = không trừ thêm vào kỳ đó: `in` sao kê đã gồm, `unsure` chưa rõ (Đợt 3d.6), `late` tiền về sau hạn kỳ đó mà chưa xác nhận ngoại lệ (3d.6.1).
  */
-export function lateRefunds(data: AppData): Map<string, LateRefund> {
+export const lateRefunds = perData(computeLateRefunds);
+
+function computeLateRefunds(data: AppData): ReadonlyMap<string, LateRefund> {
   const out = new Map<string, LateRefund>();
   for (const card of data.accounts.filter((a) => a.kind === 'credit')) {
     const cs = cardSettings(data, card.id);
