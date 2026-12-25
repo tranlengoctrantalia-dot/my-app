@@ -321,6 +321,11 @@ export interface Settings {
   fixedSkip?: Record<PeriodKey, string[]>;
   /** Đã trả lời "Còn nợ" sau lần trả thẻ ('<thẻ>:<kỳ>:<id lần trả>'): không hỏi lại. */
   stillOwed?: string[];
+  /**
+   * Khoản chi được người khác cho tiền để trả (id khoản chi → id khoản thu); '' = đã trả lời "Không".
+   * Hai giao dịch gốc giữ nguyên, ví / thẻ không đổi; chỉ thôi tính vào ngân sách, chi tiêu, thu nhập.
+   */
+  covered?: Record<string, string>;
   /** Xác nhận lương theo tháng (YYYY-MM): chưa về (+ ngày dự kiến) / đã nằm trong số dư / không có, lương thực tế. */
   salaryCheck?: Record<PeriodKey, { status?: 'pending' | 'inBalance' | 'none'; date?: ISODate; actual?: number }>;
   /**

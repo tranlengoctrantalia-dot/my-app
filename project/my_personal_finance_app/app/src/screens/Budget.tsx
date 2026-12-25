@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { budgetReport, incomeIn, monthOf, monthRange, shiftPeriod, spentTxs, todayISO, type BudgetRow } from '../domain/calc';
 import { BUFFER_GOAL, budgetRoom, bufferGoal, bufferHave, bufferSuggest, fitBudget, nextMonths } from '../domain/coach';
 import { money, uid } from '../domain/format';
+import { answerCover } from '../domain/monthly';
 import type { Budget as BudgetT, CategoryKind, Installment, PeriodKey, Transaction } from '../domain/types';
 import { TxRow } from './Transactions';
 import { useLookups, useStore } from '../store';
@@ -258,7 +259,8 @@ function BudgetLineSheet({
   const spent = items.reduce((a, x) => a + x.share, 0);
   // Ứng giùm người khác hết (phần mình = 0): không tính vào ngân sách, gom riêng ở cuối cho khỏi nhầm.
   const mine = items.filter((x) => x.share !== 0);
-  const fronted = items.filter((x) => x.share === 0);
+  const fronted = items.filter((x) => x.share === 0 && !x.covered);
+  const covered = items.filter((x) => x.covered);
   const remaining = row.limit - spent;
 
   function saveLimit(value: number) {
@@ -311,6 +313,22 @@ function BudgetLineSheet({
               <TxRow key={tx.id} t={tx} share={share} date onClick={() => onEdit(tx)} />
             ))}
           </ul>
+        )}
+        {covered.length > 0 && (
+          <details className="fold" data-covered>
+            <summary>{t(L.budget.covered, { amount: money(covered.reduce((a, x) => a + x.tx.amount, 0)) })}</summary>
+            <ul className="tx-list">
+              {covered.map(({ tx }) => (
+                <TxRow key={tx.id} t={tx} date onClick={() => onEdit(tx)} />
+              ))}
+            </ul>
+            {covered.map(({ tx }) => (
+              <button key={tx.id} type="button" className="link" onClick={() => dispatch({ type: 'settings', patch: answerCover(data.settings, tx.id) })}>
+                {L.budget.coveredUndo}
+                {covered.length > 1 && ` · ${tx.merchant}`}
+              </button>
+            ))}
+          </details>
         )}
         {fronted.length > 0 && (
           <details className="fold" data-fronted>

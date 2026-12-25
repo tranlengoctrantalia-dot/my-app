@@ -13,7 +13,7 @@
  * - 🟡 Cân nhắc: đủ tiền bắt buộc nhưng lấn vào tiền đang giữ của mục tiêu có thể nhường (app không tự lấy), chưa biết số dư nguồn trả, vượt ngân sách danh mục / ngân sách ăn tiêu / trần quẹt / ảnh hưởng để dành.
  * - 🟢 Mua được: còn lại.
  */
-import { accountBalance, budgetReport, cardSettings, installmentAmount, installmentPayment, live, monthOf, monthRange, periodInfo, periodOf, shiftPeriod, statement, sum } from './calc';
+import { accountBalance, budgetReport, cardSettings, installmentAmount, installmentPayment, live, monthOf, monthRange, periodInfo, periodOf, shiftPeriod, statement, sum, coveredTxs } from './calc';
 import { cashflow, type Shortage } from './cashflow';
 import { atLeastNext, forecast, type ForecastMonth, type ShortPoint } from './forecast';
 import { budgetRoom } from './coach';
@@ -139,7 +139,8 @@ export function dayPace(data: AppData, today: ISODate, categoryId: string, mine:
   if (!row || row.limit <= 0) return undefined;
   const end = monthRange(month).end;
   const daysLeft = Math.round((Date.parse(end) - Date.parse(today)) / 86_400_000) + 1;
-  const spentToday = sum(live(data).filter((t) => !t.kind && t.categoryId === categoryId && t.date === today).map((t) => t.myShare));
+  const covered = coveredTxs(data);
+  const spentToday = sum(live(data).filter((t) => !t.kind && !covered.has(t.id) && t.categoryId === categoryId && t.date === today).map((t) => t.myShare));
   const allowance = Math.max(0, Math.floor((row.remaining + spentToday) / daysLeft / 1000) * 1000);
   return { allowance, over: spentToday + mine - allowance };
 }

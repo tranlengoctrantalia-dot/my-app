@@ -2,7 +2,7 @@
  * Cố vấn dựa trên Ngân sách (gốc duy nhất): lương − khoản cố định − trả góp = được chi linh hoạt.
  * Mọi số "được tiêu bao nhiêu" trong app đều đọc từ đây, không có công thức riêng.
  */
-import { budgetReport, installmentActive, installmentMine, monthOf, shiftPeriod, sum } from './calc';
+import { budgetReport, installmentActive, installmentMine, monthOf, shiftPeriod, sum, coveredTxs } from './calc';
 import { goalStatus } from './goals';
 import type { AppData, Budget, Goal, ISODate, PeriodKey, Transaction } from './types';
 
@@ -77,7 +77,8 @@ export const bufferHave = (data: AppData, today: ISODate) => {
 export function budgetImpact(data: AppData, categoryId: string, myShare: number, date: ISODate, before?: Transaction) {
   const month = monthOf(date);
   const r = budgetReport(data, month);
-  if (!r.budget || myShare <= 0) return undefined;
+  // Đang sửa khoản được cho tiền để trả: không nằm trong ngân sách nên không báo ảnh hưởng.
+  if (!r.budget || myShare <= 0 || (before && coveredTxs(data).has(before.id))) return undefined;
   const kind = new Map(data.categories.map((c) => [c.id, c.kind]));
   const isSpend = kind.get(categoryId) === 'spend';
   // Khoản cũ (đang sửa) đã nằm trong số đã chi → cộng lại trước khi trừ số mới.

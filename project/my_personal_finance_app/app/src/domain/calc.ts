@@ -475,11 +475,36 @@ export function spreadShare(t: Transaction, from: PeriodKey, period: PeriodKey):
   return i === n - 1 ? t.myShare - each * (n - 1) : each;
 }
 
+/**
+ * Khoản chi được cho tiền để trả, người dùng đã xác nhận (id khoản chi → id khoản thu).
+ * Một trong hai khoản bị xoá, huỷ, đổi số tiền, chia với người khác hay chuyển trả góp thì hết hiệu lực.
+ */
+export function coveredTxs(data: AppData): Map<string, string> {
+  const out = new Map<string, string>();
+  const pairs = Object.entries(data.settings.covered ?? {}).filter(([, inc]) => inc);
+  if (!pairs.length) return out;
+  const byId = new Map(live(data).map((t) => [t.id, t]));
+  const used = new Set<string>();
+  for (const [id, incId] of pairs) {
+    const t = byId.get(id);
+    const inc = byId.get(incId);
+    if (!t || !inc || used.has(incId) || !canCover(data, t) || !isIncome(inc) || inc.amount !== t.amount) continue;
+    used.add(incId);
+    out.set(id, incId);
+  }
+  return out;
+}
+
+/** Chỉ khoản ăn tiêu mình chịu hết: khoản cố định có câu hỏi riêng, khoản chia tiền đã trừ phần người khác. */
+export const canCover = (data: AppData, t: Transaction) =>
+  isSpending(t) && t.amount > 0 && t.myShare === t.amount && !t.refundOf && data.categories.find((c) => c.id === t.categoryId)?.kind === 'spend';
+
 /** Đã chi theo danh mục của một kỳ — chỉ tính phần mình chịu. */
 export function spentByCategory(data: AppData, period: PeriodKey): Map<string, number> {
   const out = new Map<string, number>();
+  const covered = coveredTxs(data);
   for (const t of live(data)) {
-    if (!isSpending(t)) continue;
+    if (!isSpending(t) || covered.has(t.id)) continue;
     const share = spreadShare(t, monthOf(t.date), period);
     if (share) out.set(t.categoryId, (out.get(t.categoryId) ?? 0) + share);
   }
@@ -490,11 +515,12 @@ export function spentByCategory(data: AppData, period: PeriodKey): Map<string, n
 }
 
 /** Các khoản tạo nên số "đã chi" của một mục trong kỳ (phần mình chịu tính vào kỳ đó), mới nhất trước. */
-export function spentTxs(data: AppData, period: PeriodKey, categoryId: string): { tx: Transaction; share: number }[] {
+export function spentTxs(data: AppData, period: PeriodKey, categoryId: string): { tx: Transaction; share: number; covered?: boolean }[] {
+  const covered = coveredTxs(data);
   return live(data)
     .filter((t) => isSpending(t) && t.categoryId === categoryId)
-    .map((tx) => ({ tx, share: spreadShare(tx, monthOf(tx.date), period) }))
-    .filter((x) => x.share !== 0 || (x.tx.myShare === 0 && monthOf(x.tx.date) === period))
+    .map((tx) => (covered.has(tx.id) ? { tx, share: 0, covered: true } : { tx, share: spreadShare(tx, monthOf(tx.date), period) }))
+    .filter((x) => x.share !== 0 || ((x.tx.myShare === 0 || covered.has(x.tx.id)) && monthOf(x.tx.date) === period))
     .sort((a, b) => b.tx.date.localeCompare(a.tx.date));
 }
 
@@ -947,9 +973,10 @@ export function cashCheck(data: AppData, period: PeriodKey, today = todayISO(), 
   };
 }
 
-/** Tổng khoản thu trong kỳ. */
+/** Tổng khoản thu trong kỳ (tiền được cho để trả hộ một khoản thì không phải thu nhập của mình). */
 export function incomeIn(data: AppData, period: PeriodKey) {
-  return sum(txInPeriod(data, period).filter(isIncome).map((t) => t.amount));
+  const forOther = new Set(coveredTxs(data).values());
+  return sum(txInPeriod(data, period).filter((t) => isIncome(t) && !forOther.has(t.id)).map((t) => t.amount));
 }
 
 /** Danh mục thu là lương: id `salary` hoặc tên bắt đầu bằng "Lương". Thưởng, thu khác, tiền người khác trả, hoàn tiền không tính. */

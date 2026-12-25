@@ -498,6 +498,12 @@ export const L = {
     fixedDate: 'Ngày',
     fixedYes: 'Đã đóng',
     fixedNo: 'Tháng này không đóng',
+    coverTodo: '{amount} này được cho để trả hả?',
+    coverTitle: 'Được cho tiền để trả khoản này?',
+    coverInfo: 'Đúng: khoản chi không tính vào ngân sách, khoản tiền vào không tính là thu nhập. Ví và giao dịch giữ nguyên. Đổi lại ở Ngân sách, cuối danh sách của mục đó.',
+    coverIn: '{date} · {name}',
+    coverYes: 'Đúng',
+    coverNo: 'Không',
   },
 
   fc: {
@@ -1039,6 +1045,8 @@ export const L = {
     fullPrice: 'giá {amount}',
     // Khoản người khác chịu hết, gom ở cuối danh sách
     fronted: 'Ứng giùm · {n} khoản · {amount}',
+    covered: 'Được cho tiền · {amount}',
+    coveredUndo: 'Tính lại vào ngân sách',
     frontedInfo: 'Không tính vào ngân sách. Khoản quẹt thẻ vẫn cộng đủ vào nợ thẻ.',
     txsEmpty: 'Chưa có khoản nào',
 
@@ -2940,6 +2948,7 @@ export const L = {
       {
         date: '2026-12-25',
         items: [
+          'Được cho tiền để trả một khoản (tiền học…): app hỏi một câu rồi thôi tính vào ngân sách',
           'Ngân sách: danh sách chỉ hiện phần mình, khoản ứng giùm gom riêng ở cuối',
           'Dòng tiền: mỗi khoản một dòng kèm số còn lại, chạm để xử lý',
           'Trả thẻ xong app hỏi hết nợ chưa; khoản cố định chưa ghi thì hỏi đã đóng chưa',

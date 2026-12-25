@@ -25,7 +25,7 @@ import { refundBacks, refundChecks } from '../domain/refund';
 import { cashflow, type Cashflow } from '../domain/cashflow';
 import { atLeastNext, forecast, shortToday } from '../domain/forecast';
 import { AssumedNote, ShortRows, Simulate } from '../components/Forecast';
-import { FixedSheet, SettledSheet } from '../components/Asks';
+import { CoverSheet, FixedSheet, SettledSheet } from '../components/Asks';
 import { FlowSheet } from '../components/FlowSheet';
 import { GoalHero, SplitSheet, SurplusCard, UntilCard, UntilSheet } from '../components/HomeToday';
 import { activePlan, surplus, type SalaryWindow, windowOfPlan } from '../domain/payday';
@@ -124,7 +124,7 @@ export function Overview({
   const [allTodo, setAllTodo] = useState(false);
   const [untilOpen, setUntilOpen] = useState(false);
   const [cardLeft, setCardLeft] = useState<Extract<Todo, { kind: 'cardLeft' }> | null>(null);
-  const [asking, setAsking] = useState<Extract<Todo, { kind: 'settled' | 'fixed' }> | null>(null);
+  const [asking, setAsking] = useState<Extract<Todo, { kind: 'settled' | 'fixed' | 'cover' }> | null>(null);
   const [splitting, setSplitting] = useState<SalaryWindow | null>(null);
   const [keptList, setKept] = useStored('vi-cua-nang/surplus-kept');
   const [oddSeenList, setOddSeen] = useStored('vi-cua-nang/odd-seen');
@@ -158,7 +158,7 @@ export function Overview({
     dispatch({ type: 'settings', patch: { salaryCheck: next } });
   };
   const tapTodo = (x: Todo) => {
-    if (x.kind === 'settled' || x.kind === 'fixed') setAsking(x);
+    if (x.kind === 'settled' || x.kind === 'fixed' || x.kind === 'cover') setAsking(x);
     else if (x.kind === 'due') setPaying(x.reserve);
     else if (x.kind === 'confirm') setWallet(true);
     else if (x.kind === 'cardLeft') setCardLeft(x);
@@ -372,6 +372,7 @@ export function Overview({
       )}
       {asking?.kind === 'settled' && <SettledSheet ask={asking.ask} onClose={() => setAsking(null)} />}
       {asking?.kind === 'fixed' && <FixedSheet ask={asking.ask} onClose={() => setAsking(null)} />}
+      {asking?.kind === 'cover' && <CoverSheet ask={asking.ask} onClose={() => setAsking(null)} />}
       {cardLeft && <CardLeftSheet card={cardLeft.card} period={cardLeft.period} onClose={() => setCardLeft(null)} />}
       {splitting && <SplitSheet window={splitting} onClose={() => setSplitting(null)} />}
       {spendOpen && (
@@ -544,6 +545,11 @@ function useTodoText({ x, onTap, onPay }: TodoProps) {
     case 'fixed':
       title = tr(L.asks.fixedTodo, { name: x.ask.category.name, m: Number(todayISO().slice(5, 7)) });
       sub = money(x.ask.amount);
+      act = L.asks.answer;
+      break;
+    case 'cover':
+      title = tr(L.asks.coverTodo, { amount: money(x.ask.tx.amount) });
+      sub = x.ask.tx.merchant;
       act = L.asks.answer;
       break;
     case 'confirm':

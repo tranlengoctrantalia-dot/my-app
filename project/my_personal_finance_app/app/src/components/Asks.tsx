@@ -1,8 +1,8 @@
-/** Hai câu hỏi đúng lúc: đã hết nợ kỳ thẻ chưa, đã đóng khoản cố định chưa. Chỉ đổi số sau khi người dùng bấm. */
+/** Câu hỏi đúng lúc: đã hết nợ kỳ thẻ chưa, đã đóng khoản cố định chưa, tiền vào có phải để trả khoản này. Chỉ đổi số sau khi người dùng bấm. */
 import { useState } from 'react';
 import { monthOf, monthRange, todayISO } from '../domain/calc';
 import { dm, money, uid } from '../domain/format';
-import { answerStillOwed, skipFixed, type FixedAsk, type SettledAsk } from '../domain/monthly';
+import { answerCover, answerStillOwed, skipFixed, type CoverAsk, type FixedAsk, type SettledAsk } from '../domain/monthly';
 import type { Account } from '../domain/types';
 import { useStore } from '../store';
 import { L } from '../labels';
@@ -53,6 +53,36 @@ export function SettledSheet({ ask, onClose }: { ask: SettledAsk; onClose: () =>
           }}
         >
           {A.settledNo}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+export function CoverSheet({ ask, onClose }: { ask: CoverAsk; onClose: () => void }) {
+  const { data, dispatch } = useStore();
+  const answer = (incomeId?: string) => {
+    dispatch({ type: 'settings', patch: answerCover(data.settings, ask.tx.id, incomeId) });
+    onClose();
+  };
+  return (
+    <Sheet title={A.coverTitle} info={A.coverInfo} onClose={onClose}>
+      <div className="form" data-cover>
+        <dl className="ledger ledger--sheet">
+          <div>
+            <dt>{t(A.coverIn, { date: dm(ask.income.date), name: ask.income.merchant })}</dt>
+            <dd className="num pos">{'+ ' + money(ask.income.amount)}</dd>
+          </div>
+          <div>
+            <dt>{t(A.coverIn, { date: dm(ask.tx.date), name: ask.tx.merchant })}</dt>
+            <dd className="num">{'− ' + money(ask.tx.amount)}</dd>
+          </div>
+        </dl>
+        <button type="button" className="btn btn--primary btn--block" onClick={() => answer(ask.income.id)}>
+          {A.coverYes}
+        </button>
+        <button type="button" className="btn btn--block" onClick={() => answer()}>
+          {A.coverNo}
         </button>
       </div>
     </Sheet>

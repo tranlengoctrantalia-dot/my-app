@@ -9,7 +9,7 @@ import { heldForGoals } from './goalMoney';
 import { refundBacks, refundChecks, refundPending, type BackStatus } from './refund';
 import type { Cashflow, Flow, Shortage } from './cashflow';
 import { forecast } from './forecast';
-import { fixedAsks, settledAsks, type FixedAsk, type SettledAsk } from './monthly';
+import { coverAsks, fixedAsks, settledAsks, type CoverAsk, type FixedAsk, type SettledAsk } from './monthly';
 import type { CardReserve } from './reserve';
 import { accountState, leftChecks, openAsks, outsideGuesses } from './marks';
 import { daysTo, salaryPlanOf, salaryWindow, type SalaryWindow } from './payday';
@@ -233,7 +233,9 @@ export type Todo =
   | { kind: 'cardLeft'; card: Account; period: PeriodKey }
   /** Đã ghi trả thẻ mà app còn tính nợ: hỏi hết nợ chưa. Khoản cố định chưa ghi: hỏi đã đóng chưa. */
   | { kind: 'settled'; ask: SettledAsk }
-  | { kind: 'fixed'; ask: FixedAsk };
+  | { kind: 'fixed'; ask: FixedAsk }
+  /** Tiền vào đúng bằng một khoản chi: hỏi có phải được cho để trả khoản đó. */
+  | { kind: 'cover'; ask: CoverAsk };
 
 /** Đỏ = rủi ro (thiếu tiền nghĩa vụ), cam = cần để ý, trung tính = nhắc. */
 export const todoTone = (t: Todo): 'risk' | 'warn' | 'info' =>
@@ -268,6 +270,7 @@ export function todoList(data: AppData, sp: Cashflow, today: ISODate, extra: { r
       const x = late.get(i.person);
       late.set(i.person, { amount: (x?.amount ?? 0) + i.amount, date: x && x.date < i.date ? x.date : i.date });
     }
+  for (const ask of coverAsks(data, today)) out.push({ kind: 'cover', ask });
   for (const ask of fixedAsks(data, today)) out.push({ kind: 'fixed', ask });
   for (const [person, x] of late) out.push({ kind: 'late', person, ...x });
   if (sp.savingShort) out.push({ kind: 'saving', shortage: sp.savingShort });
@@ -305,6 +308,7 @@ export function homeTodos(data: AppData, sp: Cashflow, today: ISODate, extra: Pa
   const risk = base.filter((t) => todoTone(t) === 'risk');
   const statement = base.filter((t) => t.kind === 'statement');
   const salary = base.filter((t) => t.kind === 'salary');
-  const other = base.filter((t) => !risk.includes(t) && t.kind !== 'settled' && t.kind !== 'statement' && t.kind !== 'salary');
-  return [...settled, ...risk, ...due, ...cardLeft, ...confirm, ...statement, ...salary, ...split, ...other];
+  const cover = base.filter((t) => t.kind === 'cover');
+  const other = base.filter((t) => !risk.includes(t) && t.kind !== 'cover' && t.kind !== 'settled' && t.kind !== 'statement' && t.kind !== 'salary');
+  return [...settled, ...risk, ...due, ...cover, ...cardLeft, ...confirm, ...statement, ...salary, ...split, ...other];
 }

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { INSTALLMENT_TERMS, isSpending, mergeInstallment, shiftPeriod, todayISO, txInPeriod } from '../domain/calc';
+import { INSTALLMENT_TERMS, isSpending, mergeInstallment, shiftPeriod, todayISO, txInPeriod, coveredTxs } from '../domain/calc';
 import { dayLabel, dm, money, periodLabel, uid } from '../domain/format';
 import type { PeriodKey, Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
@@ -105,7 +105,8 @@ export function Transactions({ period, setPeriod, onEdit, onAdd }: { period: Per
     return [...m.entries()];
   }, [txs]);
 
-  const mine = txs.filter((t) => isSpending(t) && !t.cancelled).reduce((a, t) => a + t.myShare, 0);
+  const covered = coveredTxs(data);
+  const mine = txs.filter((t) => isSpending(t) && !t.cancelled && !covered.has(t.id)).reduce((a, t) => a + t.myShare, 0);
 
   // Gộp trả góp: chọn nhiều khoản quẹt thẻ (ngân hàng chuyển trả góp một lần, phí một lần).
   const isCard = (id: string) => data.accounts.find((a) => a.id === id)?.kind === 'credit';
