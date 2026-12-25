@@ -24,7 +24,9 @@ import { refundBacks, refundChecks } from '../domain/refund';
 import { cashflow, type Cashflow } from '../domain/cashflow';
 import { atLeastNext, forecast, shortToday } from '../domain/forecast';
 import { AssumedNote, ForecastSheet, ShortRows, Simulate } from '../components/Forecast';
-import { endOfMonthParts, homeAnswers, moneyAside, moneyBack, shortGap, shortKind, todoList, todoTone, type BackItem, type Todo } from '../domain/home';
+import { GoalHero, SplitSheet, SurplusCard, UntilCard, UntilSheet, windowOfPlan } from '../components/HomeToday';
+import { activePlan, surplus, type SalaryWindow } from '../domain/payday';
+import { endOfMonthParts, homeAnswers, homeTodos, moneyAside, moneyBack, shortGap, shortKind, todoList, todoTone, type BackItem, type Todo } from '../domain/home';
 import { PaySheet, SpendSheet } from '../components/Reserve';
 import type { CardReserve } from '../domain/reserve';
 import { CatBadge, Icon } from '../components/icons';
@@ -117,6 +119,9 @@ export function Overview({
   const [oddOpen, setOddOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
   const [allTodo, setAllTodo] = useState(false);
+  const [untilOpen, setUntilOpen] = useState(false);
+  const [splitting, setSplitting] = useState<SalaryWindow | null>(null);
+  const [keptList, setKept] = useStored('vi-cua-nang/surplus-kept');
   const [oddSeenList, setOddSeen] = useStored('vi-cua-nang/odd-seen');
   const [recapSeenList, setRecapSeen] = useStored('vi-cua-nang/recap-seen');
   const [pins, setPins] = useStored('vi-cua-nang/home-pins');
@@ -135,9 +140,9 @@ export function Overview({
     setRecapOpen(true);
   };
   const odd = oddTransactions(data, period).filter((o) => !oddSeenList.includes(o.tx.id));
-  const todos = todoList(data, sp, today, { remind: remindToday, recap: showRecap ? lastPeriod : undefined, odd: odd.length });
+  const todos = (ui2 ? homeTodos : todoList)(data, sp, today, { remind: remindToday, recap: showRecap ? lastPeriod : undefined, odd: odd.length });
   // Cảnh báo quan trọng nhất (đỏ / cam) nằm ngay dưới số to; phần còn lại xuống dưới ngân sách.
-  const top = todos[0] && todoTone(todos[0]) !== 'info' ? todos[0] : undefined;
+  const top = todos[0] && (todoTone(todos[0]) !== 'info' || todos[0].kind === 'split') ? todos[0] : undefined;
   const rest = top ? todos.slice(1) : todos;
   const shownTodos = allTodo ? rest : rest.slice(0, 3);
   const sal = salaryState(data, today);
@@ -148,7 +153,10 @@ export function Overview({
     dispatch({ type: 'settings', patch: { salaryCheck: next } });
   };
   const tapTodo = (x: Todo) => {
-    if (x.kind === 'overdue' || x.kind === 'statement') go('card');
+    if (x.kind === 'due') setPaying(x.reserve);
+    else if (x.kind === 'confirm') setWallet(true);
+    else if (x.kind === 'split') setSplitting(x.window);
+    else if (x.kind === 'overdue' || x.kind === 'statement') go('card');
     else if (x.kind === 'short' || x.kind === 'saving') setPlanOpen(true);
     else if (x.kind === 'salary') setSalaryOpen(true);
     else if (x.kind === 'late') go('split');
@@ -166,6 +174,8 @@ export function Overview({
   const budgetRows = (pinned.length ? pinned : [...flex].sort((a, b) => b.limit - a.limit)).slice(0, 4);
   const recent = [...txInPeriod(data, period)].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
 
+  const extra = ui2 ? surplus(data, today, sp) : undefined;
+  const plan = activePlan(data, today);
   const setup = setupSteps(data);
   const heroFc = sp.amount <= 0 ? forecast(data, todayISO(), atLeastNext(todayISO())) : undefined;
 
@@ -197,52 +207,71 @@ export function Overview({
         </button>
       )}
 
-      {/* Số to: chạm xem cách tính. Hai ô dưới: tiền hiện có (mở ví), dự kiến cuối tháng (mở từng phần). */}
-      <section className="today-hero">
-        <button className="today-hero__main" onClick={() => setSpendOpen(true)}>
-          <span className="today-hero__label">
-            {T.title}
-            {sp.pending.length > 0 && <span className="today-hero__est">{L.reserve.estimate}</span>}
-          </span>
-          <b className="today-hero__amount">{money(hero)}</b>
-        </button>
-        {sp.amount <= 0 && (
-          <button className="today-hero__balance" onClick={() => setBalanceOpen(true)}>
-            {heroFc && shortToday(heroFc)
-              ? tr(T.balanceToday, { amount: money(shortToday(heroFc)!.amount) })
-              : heroFc?.firstShort
-                ? tr(T.balanceSoon, { amount: money(heroFc.firstShort.amount), date: dm(heroFc.firstShort.date) })
-              : sp.limitedBy === 'budget'
-                ? T.balanceBudget
-                : sp.amount < 0
-                  ? tr(T.balanceCash, { amount: money(-sp.amount) })
-                  : T.balance}
-            <Icon name="right" size={16} />
-          </button>
-        )}
-        <div className="today-hero__two" data-home-ask>
-          <button onClick={() => setWallet(true)}>
-            <small>{T.cash}</small>
-            <b>{money(ask.cash)}</b>
-          </button>
-          <button onClick={() => go('budget')}>
-            <small>{T.budgetLeft}</small>
-            <b>
-              {ask.budget === undefined ? T.budgetNone : ask.budget < 0 ? tr(T.budgetOver, { amount: money(-ask.budget) }) : money(ask.budget)}
-            </b>
-          </button>
-          <button onClick={() => setSpendOpen(true)}>
-            <small>{T.room}</small>
-            <b>{money(ask.room)}</b>
-          </button>
-          <button onClick={() => setEomOpen(true)}>
-            <small>{T.eom}</small>
-            <b>{money(sp.endOfMonth)}</b>
-            {(sal.status === 'unconfirmed' || sal.status === 'pendingUnknown') && <span className="today-hero__tag">{L.today.salary.tagNoSalary}</span>}
-          </button>
-        </div>
-      </section>
-      {ui2 ? <NewTip id="nav2" target=".nav [data-tour='money']" /> : <NewTip id="homeAsk" target="[data-home-ask]" />}
+      {ui2 ? (
+        <>
+          {top && <FocusCard x={top} onTap={() => tapTodo(top)} onPay={payTodo} />}
+          <GoalHero onOpen={() => go('goals')} />
+          <UntilCard
+            sp={sp}
+            onHow={() => setUntilOpen(true)}
+            onWallet={() => setWallet(true)}
+            onBudget={() => go('budget')}
+            onEom={() => setEomOpen(true)}
+            onBalance={() => setBalanceOpen(true)}
+            onPlan={() => plan && setSplitting(windowOfPlan(plan, today))}
+          />
+          <NewTip id="nav2" target=".nav [data-tour='money']" />
+        </>
+      ) : (
+        <>
+          {/* Số to: chạm xem cách tính. Hai ô dưới: tiền hiện có (mở ví), dự kiến cuối tháng (mở từng phần). */}
+          <section className="today-hero">
+            <button className="today-hero__main" onClick={() => setSpendOpen(true)}>
+              <span className="today-hero__label">
+                {T.title}
+                {sp.pending.length > 0 && <span className="today-hero__est">{L.reserve.estimate}</span>}
+              </span>
+              <b className="today-hero__amount">{money(hero)}</b>
+            </button>
+            {sp.amount <= 0 && (
+              <button className="today-hero__balance" onClick={() => setBalanceOpen(true)}>
+                {heroFc && shortToday(heroFc)
+                  ? tr(T.balanceToday, { amount: money(shortToday(heroFc)!.amount) })
+                  : heroFc?.firstShort
+                    ? tr(T.balanceSoon, { amount: money(heroFc.firstShort.amount), date: dm(heroFc.firstShort.date) })
+                  : sp.limitedBy === 'budget'
+                    ? T.balanceBudget
+                    : sp.amount < 0
+                      ? tr(T.balanceCash, { amount: money(-sp.amount) })
+                      : T.balance}
+                <Icon name="right" size={16} />
+              </button>
+            )}
+            <div className="today-hero__two" data-home-ask>
+              <button onClick={() => setWallet(true)}>
+                <small>{T.cash}</small>
+                <b>{money(ask.cash)}</b>
+              </button>
+              <button onClick={() => go('budget')}>
+                <small>{T.budgetLeft}</small>
+                <b>
+                  {ask.budget === undefined ? T.budgetNone : ask.budget < 0 ? tr(T.budgetOver, { amount: money(-ask.budget) }) : money(ask.budget)}
+                </b>
+              </button>
+              <button onClick={() => setSpendOpen(true)}>
+                <small>{T.room}</small>
+                <b>{money(ask.room)}</b>
+              </button>
+              <button onClick={() => setEomOpen(true)}>
+                <small>{T.eom}</small>
+                <b>{money(sp.endOfMonth)}</b>
+                {(sal.status === 'unconfirmed' || sal.status === 'pendingUnknown') && <span className="today-hero__tag">{L.today.salary.tagNoSalary}</span>}
+              </button>
+            </div>
+          </section>
+          <NewTip id="homeAsk" target="[data-home-ask]" />
+        </>
+      )}
 
       <div className="today-acts">
         <button className="btn btn--primary" data-tour="quick" onClick={onAdd}>
@@ -254,7 +283,8 @@ export function Overview({
         </button>
       </div>
 
-      {top && <ul className="todo todo--top">{todoRow(top, -1)}</ul>}
+      {!ui2 && top && <ul className="todo todo--top">{todoRow(top, -1)}</ul>}
+      {extra && !keptList.includes(extra.date) && <SurplusCard s={extra} onKeep={() => setKept([...keptList, extra.date])} />}
 
       <section className="today-sec">
         <header className="today-sec__head">
@@ -323,6 +353,17 @@ export function Overview({
         </section>
       )}
 
+      {untilOpen && (
+        <UntilSheet
+          sp={sp}
+          onByDay={() => {
+            setUntilOpen(false);
+            setSpendOpen(true);
+          }}
+          onClose={() => setUntilOpen(false)}
+        />
+      )}
+      {splitting && <SplitSheet window={splitting} onClose={() => setSplitting(null)} />}
       {spendOpen && (
         <SpendSheet
           sp={sp}
@@ -426,7 +467,13 @@ export function Overview({
  * Một dòng Cần xử lý, gọn 1–2 dòng: chấm màu theo mức (đỏ rủi ro / cam cảnh báo / xám nhắc).
  * Chạm dòng = xem chi tiết; chữ bên phải = việc làm ngay (Trả / Kiểm tra / Xem).
  */
-function TodoRow({ x, onTap, onPay }: { x: Todo; onTap: () => void; onPay: (x: Extract<Todo, { kind: 'overdue' }>) => void }) {
+interface TodoProps {
+  x: Todo;
+  onTap: () => void;
+  onPay: (x: Extract<Todo, { kind: 'overdue' }>) => void;
+}
+
+function useTodoText({ x, onTap, onPay }: TodoProps) {
   const { data } = useStore();
   const D = T.todos;
   let title = '';
@@ -470,6 +517,21 @@ function TodoRow({ x, onTap, onPay }: { x: Todo; onTap: () => void; onPay: (x: E
       title = tr(D.saving, { amount: money(x.shortage.amount) });
       sub = flowName(x.shortage.cause, data.settings);
       break;
+    case 'due':
+      title = x.due === todayISO() ? tr(L.home2.dueToday, { card: x.card.name }) : tr(L.home2.due, { card: x.card.name, date: dm(x.due) });
+      sub = tr(L.home2.dueSub, { amount: money(x.amount) });
+      act = D.pay;
+      break;
+    case 'confirm':
+      title = x.asks ? tr(L.home2.confirmAsk, { n: x.asks }) : L.wallet.edit;
+      sub = x.accounts.length ? tr(L.home2.confirmSub, { names: x.accounts.join(', ') }) : '';
+      act = L.home2.confirmAct;
+      break;
+    case 'split':
+      title = tr(L.home2.split, { m: Number(x.window.period.slice(5)) });
+      sub = x.window.arrived ? tr(L.home2.splitGot, { amount: money(x.window.pay) }) : tr(L.home2.splitSub, { amount: money(x.window.pay), date: dm(x.window.date) });
+      act = L.home2.splitAct;
+      break;
     case 'remind':
       title = D.remind;
       break;
@@ -480,6 +542,28 @@ function TodoRow({ x, onTap, onPay }: { x: Todo; onTap: () => void; onPay: (x: E
       title = tr(D.odd, { n: x.n });
       break;
   }
+  return { title, sub, act, run };
+}
+
+/** Việc quan trọng nhất hôm nay: một câu, một nút (Giao diện 2.0). */
+function FocusCard(p: TodoProps) {
+  const { title, sub, act, run } = useTodoText(p);
+  return (
+    <section className={`card focus focus--${todoTone(p.x)}`} data-focus={p.x.kind}>
+      <button className="focus__main" onClick={p.onTap}>
+        <b>{title}</b>
+        {sub && <span>{sub}</span>}
+      </button>
+      <button className="btn btn--primary" data-split={p.x.kind === 'split' || undefined} onClick={run}>
+        {act}
+      </button>
+    </section>
+  );
+}
+
+function TodoRow(p: TodoProps) {
+  const { x, onTap } = p;
+  const { title, sub, act, run } = useTodoText(p);
   return (
     <li className={`todo__row todo__row--${todoTone(x)}`}>
       <button className="todo__main" onClick={onTap}>

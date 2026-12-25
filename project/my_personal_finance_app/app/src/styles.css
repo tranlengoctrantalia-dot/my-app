@@ -6124,3 +6124,184 @@ body:has(.pick-bar) .bot {
 :root[data-ui='2'] .chip {
   border-radius: 22px;
 }
+
+/* ---------- Hôm nay 2.0 (TASK-0026) ---------- */
+.focus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.focus--risk {
+  border-color: color-mix(in srgb, var(--neg) 55%, transparent);
+}
+.focus--warn {
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+}
+.focus__main {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.focus__main b {
+  font-size: 17px;
+  line-height: 1.3;
+}
+.focus__main span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.focus .btn {
+  flex: none;
+}
+.goal-hero {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 19px 21px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 27px;
+  background: radial-gradient(ellipse at 90% 0%, color-mix(in srgb, var(--accent) 65%, white), transparent 62%), linear-gradient(125deg, color-mix(in srgb, var(--accent) 86%, black), var(--accent));
+  color: #fff;
+  text-align: left;
+}
+.goal-hero small {
+  color: #fff;
+  font-size: 14px;
+}
+.goal-hero__big {
+  font-size: 32px;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+.goal-hero__bar {
+  height: 7px;
+  margin: 8px 0 2px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 0.28);
+}
+.goal-hero__bar span {
+  display: block;
+  height: 100%;
+  border-radius: 7px;
+  background: #fff;
+}
+.goal-hero__row {
+  display: flex;
+  justify-content: space-between;
+}
+.goal-hero svg {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  width: 92px;
+}
+.until {
+  display: grid;
+  gap: 10px;
+}
+.until button {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.until .link {
+  justify-self: start;
+  color: var(--accent-text);
+}
+.until__main {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+}
+.until__main small,
+.until__main span {
+  font-size: 14px;
+}
+.until__main small {
+  color: var(--muted);
+}
+.until__main > b {
+  font-size: 34px;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+.until__est {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--surface-2);
+}
+.until__plan {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  font-size: 14px;
+}
+.until__plan b {
+  margin-left: auto;
+}
+.until__three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.until__three button {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.until__three small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.surplus h2 {
+  display: flex;
+  align-items: center;
+  font-size: 17px;
+}
+.surplus p {
+  margin: 4px 0 12px;
+  font-size: 14px;
+}
+.split-items {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.split-items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.split-living {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.split-living b {
+  font-size: 22px;
+}

@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useState, ty
 import { starterCategories, starterData } from './data/starter';
 import { mergeSamePeople, migratePeople, migratePresets } from './domain/split';
 import { dropCardMatch } from './domain/reconcile';
-import type { Account, AppData, BalanceMark, Budget, Category, Goal, Installment, Recurring, Settings, Transaction } from './domain/types';
+import type { Account, AppData, BalanceMark, Budget, Category, Goal, Installment, Recurring, Settings, Transaction, SalaryPlan } from './domain/types';
 import { installmentParts, pinOnCutoff, recurringDue, todayISO } from './domain/calc';
+import { dropSalaryPlan, saveSalaryPlan } from './domain/payday';
 import { answerScope, confirmBalance, healLinks, linkReceipt, patchMark, quickUpdate, receiveInto, stopTracking, undoMark, undoReview, unlinkReceipt, type QuickUpdate } from './domain/marks';
 import { withImport } from './domain/match';
 import { findPreset, splitByRatio } from './domain/split';
@@ -47,6 +48,9 @@ type Action =
   | { type: 'receiveInto'; person: string; ts: number; to: string }
   | ({ type: 'quickUpdate' } & QuickUpdate)
   | { type: 'undoReview'; id: string }
+  /** Lưu / bỏ cách chia lương của một kỳ (TASK-0026). */
+  | { type: 'salaryPlan'; plan: SalaryPlan }
+  | { type: 'dropSalaryPlan'; period: string }
   /** Lưu kết quả nhập sao kê một lượt: ví mới, khoản mới, khoản sửa (ghi tiền trả lại). */
   | { type: 'applyImport'; accounts: Account[]; add: Transaction[]; update: Transaction[]; seen?: Record<string, string[]> }
   | { type: 'replace'; data: AppData };
@@ -208,6 +212,10 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
       return receiveInto(s, a, a.to);
     case 'quickUpdate':
       return quickUpdate(s, a);
+    case 'salaryPlan':
+      return saveSalaryPlan(s, a.plan);
+    case 'dropSalaryPlan':
+      return dropSalaryPlan(s, a.period);
     case 'undoReview':
       return undoReview(s, a.id);
     case 'settings':

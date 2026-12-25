@@ -283,10 +283,11 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
   );
 }
 
-function DepositForm({ goal, sign, onClose }: { goal: Goal; sign: 1 | -1; onClose: () => void }) {
+/** `preset`: số gợi ý điền sẵn (góp tiền dư cuối kỳ), vẫn phải bấm góp mới ghi. */
+export function DepositForm({ goal, sign, preset = 0, onClose }: { goal: Goal; sign: 1 | -1; preset?: number; onClose: () => void }) {
   const { data, dispatch } = useStore();
   const st = goalStatus(goal, todayISO());
-  const [amount, setAmount] = useState(0);
+  const [amount, setAmount] = useState(preset);
   const [opening, setOpening] = useState(false);
   // Góp: gợi ý nơi giữ của lần góp gần nhất. Rút: chỉ rút ở nơi đang có tiền, tối đa số đang có ở đó.
   const places = goalPlaces(goal);

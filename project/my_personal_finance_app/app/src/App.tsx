@@ -77,10 +77,10 @@ const tabs2: { id: Tab; label: string; icon: LineName }[] = [
 
 // Hướng dẫn 3 bước (Đợt 3d): số to · Ghi nhanh · Mua được không. Phần còn lại nằm trong Hướng dẫn sử dụng.
 // Theo tính năng đang bật: lời giải thích không nhắc tới thẻ / chia tiền khi đã tắt.
-const homeTour = (cards: boolean, split: boolean): TourStep[] => {
+const homeTour = (cards: boolean, split: boolean, ui2: boolean): TourStep[] => {
   const s = L.tour.three;
   return [
-    { target: '.today-hero', ...(cards ? s.hero : s.heroNoCard) },
+    ui2 ? { target: '[data-until]', ...s.until } : { target: '.today-hero', ...(cards ? s.hero : s.heroNoCard) },
     { target: '[data-tour="quick"]', ...(split ? s.quick : s.quickNoSplit) },
     { target: '[data-tour="canbuy"]', ...(cards ? s.canbuy : s.canbuyNoCard) },
   ];
@@ -326,7 +326,7 @@ function Main() {
           <Settings section={settingsSection} setSection={setSettingsSection} theme={theme} onShared={sharedEnabled ? () => setTab('shared') : undefined} />
         )}
       </main>
-      {tab === 'home' && tourRun > 0 && !form && <Tour key={tourRun} id="home3" steps={homeTour(last === 'card', modulesOf(data).split)} />}
+      {tab === 'home' && tourRun > 0 && !form && <Tour key={tourRun} id="home3" steps={homeTour(last === 'card', modulesOf(data).split, ui2)} />}
       {chat && <ChatSheet onClose={() => setChat(false)} />}
       {form && (
         <TxForm

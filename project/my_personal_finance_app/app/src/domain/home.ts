@@ -10,6 +10,8 @@ import { refundBacks, refundChecks, refundPending, type BackStatus } from './ref
 import type { Cashflow, Flow, Shortage } from './cashflow';
 import { forecast } from './forecast';
 import type { CardReserve } from './reserve';
+import { accountState, openAsks } from './marks';
+import { daysTo, salaryPlanOf, salaryWindow, type SalaryWindow } from './payday';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
 export interface EndOfMonth {
@@ -221,13 +223,17 @@ export type Todo =
   | { kind: 'saving'; shortage: Shortage }
   | { kind: 'remind' }
   | { kind: 'recap'; period: PeriodKey }
-  | { kind: 'odd'; n: number };
+  | { kind: 'odd'; n: number }
+  /** Giao diện 2.0 (TASK-0026): thẻ sắp tới hạn; số cần xác nhận; quanh ngày lương thì gợi ý chia lương. */
+  | { kind: 'due'; card: Account; amount: number; period: PeriodKey; due: ISODate; reserve: CardReserve }
+  | { kind: 'confirm'; asks: number; accounts: string[] }
+  | { kind: 'split'; window: SalaryWindow };
 
 /** Đỏ = rủi ro (thiếu tiền nghĩa vụ), cam = cần để ý, trung tính = nhắc. */
 export const todoTone = (t: Todo): 'risk' | 'warn' | 'info' =>
   t.kind === 'overdue' || t.kind === 'short'
     ? 'risk'
-    : t.kind === 'remind' || t.kind === 'recap' || t.kind === 'odd' || (t.kind === 'salary' && t.state === 'unknown')
+    : t.kind === 'split' || t.kind === 'remind' || t.kind === 'recap' || t.kind === 'odd' || (t.kind === 'salary' && t.state === 'unknown')
       ? 'info'
       : 'warn';
 
@@ -261,4 +267,30 @@ export function todoList(data: AppData, sp: Cashflow, today: ISODate, extra: { r
   if (extra.recap) out.push({ kind: 'recap', period: extra.recap });
   if (extra.odd) out.push({ kind: 'odd', n: extra.odd });
   return out;
+}
+
+const DUE_SOON = 3;
+
+/**
+ * Trang Hôm nay 2.0: rủi ro đã biết → dữ liệu quan trọng cần xác nhận → ngày lương → việc nhắc nhẹ.
+ * Mục tiêu và cuối kỳ là thẻ riêng bên dưới.
+ */
+export function homeTodos(data: AppData, sp: Cashflow, today: ISODate, extra: Parameters<typeof todoList>[3] = {}): Todo[] {
+  const base = todoList(data, sp, today, extra);
+  const due: Todo[] = sp.reserves.flatMap((r) =>
+    r.periods
+      .filter((p) => !p.overdue && p.status !== 'running' && daysTo(today, p.due) <= DUE_SOON)
+      .map((p) => ({ kind: 'due' as const, card: r.card, amount: p.left, period: p.period, due: p.due, reserve: r })),
+  );
+  const asks = openAsks(data, today).length;
+  const accounts = data.accounts.filter((a) => a.kind !== 'credit' && ['open', 'stale'].includes(accountState(data, a.id, today).state)).map((a) => a.name);
+  const confirm: Todo[] = asks || accounts.length ? [{ kind: 'confirm', asks, accounts }] : [];
+  const w = salaryWindow(data, today);
+  // Còn đang hỏi lương đã về chưa thì hỏi trước, chưa gợi ý chia.
+  const split: Todo[] = w && !salaryPlanOf(data, w.period) && !base.some((t) => t.kind === 'salary') ? [{ kind: 'split', window: w }] : [];
+  const risk = base.filter((t) => todoTone(t) === 'risk');
+  const statement = base.filter((t) => t.kind === 'statement');
+  const salary = base.filter((t) => t.kind === 'salary');
+  const other = base.filter((t) => !risk.includes(t) && t.kind !== 'statement' && t.kind !== 'salary');
+  return [...risk, ...due, ...confirm, ...statement, ...salary, ...split, ...other];
 }

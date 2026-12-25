@@ -393,6 +393,20 @@ export interface AppData {
   goals?: Goal[];
   /** Các lần Cập nhật nhanh (TASK-0023), mới nhất đầu tiên. */
   reviews?: Review[];
+  /** Cách chia lương đã xác nhận theo từng kỳ (TASK-0026). Chỉ là kế hoạch: không tạo giao dịch, không đổi số dư. */
+  salaryPlans?: SalaryPlan[];
+}
+
+export interface SalaryPlan {
+  /** Tháng của ngày lương. */
+  period: PeriodKey;
+  date: ISODate;
+  /** Ngày lương kế tiếp (không gồm). */
+  to: ISODate;
+  pay: number;
+  must: number;
+  want: number;
+  ts: number;
 }
 
 /** Số thực tế người dùng nhập để so (mục tiêu, công nợ). Không sửa mục tiêu / nợ; `app` = số app tính lúc đó. */
