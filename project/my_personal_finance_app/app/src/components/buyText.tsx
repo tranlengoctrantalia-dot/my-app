@@ -23,6 +23,7 @@ export function buyLines(data: AppData, today: ISODate, input: BuyInput, r: BuyR
     const w = a.worstShort;
     if (r.reason === 'limit') line = t(B.limitLine, { card: cardName, amount: money(-(a.limitLeft ?? 0)), left: money(r.before.limitLeft ?? 0) });
     else if (r.reason === 'source') line = t(B.sourceLine, { name: cardName, amount: money(-(a.sourceLeft ?? 0)), left: money(r.before.sourceLeft ?? 0) });
+    else if (r.reason === 'lock') line = t(B.lockLine, { amount: money(r.gap?.added ?? 0), goals: r.locked!.join(', ') });
     else if (r.reason === 'goal') line = t(B.goalLine, { amount: money(r.gap?.added ?? 0) });
     else if (r.reason === 'srcUnknown') line = t(B.srcUnknownLine, { name: cardName });
     else if (r.reason === 'short' && s) {

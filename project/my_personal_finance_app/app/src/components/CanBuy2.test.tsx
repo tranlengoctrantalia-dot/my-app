@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** TASK-0022 22A — màn Mua được không 2.0 trong cả app: mô phỏng không đổi dữ liệu, dời kỳ góp phải xác nhận riêng, hoàn tác đủ. Số giả. */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { starterData } from '../data/starter';
@@ -83,11 +83,11 @@ it('từ chối dời: khoản mua vẫn ghi, lịch góp giữ nguyên', () => 
   expect(data.goals![0].less).toBeUndefined();
 });
 
-it('mục tiêu khoá không chọn được; đổi giá thì phải chọn lại', () => {
+it('mục tiêu khoá không có trong danh sách dời góp; đổi giá thì phải chọn lại', () => {
   open([fund(), { ...fund({ id: 'k', name: 'Khẩn cấp', flexible: undefined, deposits: [] }), target: 10 * M }], 2.3);
   type('900000');
   press('Thử dời mục tiêu');
-  expect((screen.getByRole('button', { name: /Khẩn cấp.*Đang khoá/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: /Khẩn cấp/ })).toBeNull();
   press(/Quỹ.*→/);
   expect(answer()).toMatch(/Lùi mục tiêu/);
   fireEvent.keyDown(window, { key: 'Backspace' });
@@ -137,5 +137,18 @@ it('tắt Giao diện 2.0: về màn cũ, dữ liệu không đổi', () => {
   expect(document.querySelector('.buy')).not.toBeNull();
   act(() => setUi2(true));
   expect(document.querySelector('.mb')).not.toBeNull();
+  expect(JSON.stringify(data)).toBe(before);
+});
+
+it('lấn quỹ khoá: Chưa nên mua, ghi số lấn và mức mua tối đa; mua đúng mức đó thì Mua được', async () => {
+  open([fund({ flexible: undefined, plan: undefined })]);
+  const before = JSON.stringify(data);
+  type('1500000');
+  expect(answer()).toMatch(/Chưa nên mua.*Lấn 200\.000.*Quỹ.*khoá/);
+  await waitFor(() => expect(answer()).toMatch(/Mua tối đa 1\.300\.000/));
+  expect(screen.queryByRole('button', { name: 'Thử dời mục tiêu' })).toBeNull();
+  for (let i = 0; i < 7; i++) fireEvent.keyDown(window, { key: 'Backspace' });
+  type('1300000');
+  expect(answer()).toMatch(/Mua được/);
   expect(JSON.stringify(data)).toBe(before);
 });

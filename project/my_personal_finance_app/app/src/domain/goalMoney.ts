@@ -37,6 +37,8 @@ export interface HeldMoney {
   byGoal: Record<string, { low: number; est: number; high: number }>;
   /** Phần đã ghi rõ đang ở từng ví. */
   byAccount: Record<string, number>;
+  /** Phần trong `byAccount` thuộc mục tiêu đang khoá (P0-12). */
+  lockedAt: Record<string, number>;
   /** Trạng thái từng lần góp, cùng thứ tự `deposits`. */
   states: Record<string, DepositState[]>;
   /** Tiền mục tiêu nhiều hơn số dư thật: chỉ báo, không tự bớt phần giữ. Không có `accountId` = so với tổng các ví. */
@@ -54,7 +56,7 @@ export const NEEDS_CHECK: readonly DepositState[] = ['unsure', 'guess', 'opening
 
 export function heldForGoals(data: AppData, today: ISODate): HeldMoney {
   const goals = data.goals ?? [];
-  const out: HeldMoney = { low: 0, est: 0, high: 0, byGoal: {}, byAccount: {}, states: {}, over: [] };
+  const out: HeldMoney = { low: 0, est: 0, high: 0, byGoal: {}, byAccount: {}, lockedAt: {}, states: {}, over: [] };
   if (!goals.some((g) => g.deposits.length)) return out;
   const cash = cashAccounts(data);
   const links = goalLinks(data);
@@ -123,6 +125,7 @@ export function heldForGoals(data: AppData, today: ISODate): HeldMoney {
       const take = Math.min(v, left);
       left -= take;
       if (take > 0) out.byAccount[id] = (out.byAccount[id] ?? 0) + take;
+      if (take > 0 && !g.flexible) out.lockedAt[id] = (out.lockedAt[id] ?? 0) + take;
     }
   }
 
@@ -136,6 +139,9 @@ export function heldForGoals(data: AppData, today: ISODate): HeldMoney {
   if (!out.over.length && out.est > 0 && out.est > total) out.over.push({ held: out.est, balance: total, missing: out.est - total });
   return out;
 }
+
+/** Tiền đang giữ của các mục tiêu khoá (không bật "Có thể nhường"). */
+export const lockedHeld = (data: AppData, h: HeldMoney, as: 'low' | 'est' | 'high' = 'est') => sum((data.goals ?? []).filter((g) => !g.flexible).map((g) => h.byGoal[g.id]?.[as] ?? 0));
 
 /** Mục tiêu còn lần góp cần người dùng cho biết tiền đang ở đâu (và câu trả lời có thể đổi số tiền giữ). */
 export const goalsToVerify = (data: AppData, h: HeldMoney): Goal[] => (data.goals ?? []).filter((g) => h.byGoal[g.id] && h.byGoal[g.id].low !== h.byGoal[g.id].high);

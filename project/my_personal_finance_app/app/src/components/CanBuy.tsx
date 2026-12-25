@@ -99,7 +99,7 @@ export function CanBuySheet({ onClose, onRecord }: { onClose: () => void; onReco
               b: money(r.after.limitLeft ?? 0),
               neg: true,
             }
-          : (r.reason === 'source' || r.reason === 'goal') && r.before.sourceLeft !== undefined
+          : (r.reason === 'source' || r.reason === 'lock' || r.reason === 'goal') && r.before.sourceLeft !== undefined
           ? {
               label: t(B.rowSource, { name: cardName }),
               a: money(r.before.sourceLeft),

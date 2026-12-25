@@ -7,7 +7,7 @@ import type { AppData, Goal, Transaction } from './types';
 const M = 1_000_000;
 const TODAY = '2027-01-05';
 const tx = (id: string, date: string, amount: number, x: Partial<Transaction> = {}): Transaction => ({ id, date, merchant: id, amount, myShare: amount, categoryId: 'food', accountId: 'A', reimbursed: 0, ...x });
-const fund = (m: number, x: Partial<Goal['deposits'][number]> = { at: 'A' }): Goal => ({ id: 'q', name: 'Quỹ', target: 50 * M, deposits: [{ date: '2026-12-01', amount: m * M, ...x }] });
+const fund = (m: number, x: Partial<Goal['deposits'][number]> = { at: 'A' }): Goal => ({ id: 'q', name: 'Quỹ', target: 50 * M, flexible: true, deposits: [{ date: '2026-12-01', amount: m * M, ...x }] });
 /** Ví A, ví B (triệu); thẻ chốt 1 hạn 16. Không ngân sách, không nghĩa vụ. */
 const make = (a: number, b?: number, x: Partial<AppData> = {}): AppData =>
   ({

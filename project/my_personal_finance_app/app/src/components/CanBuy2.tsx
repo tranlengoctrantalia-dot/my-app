@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { accountBalance, INSTALLMENT_TERMS, todayISO } from '../domain/calc';
 import { buyAccounts, canInstall, type BuyInput } from '../domain/canbuy';
 import { cashflow } from '../domain/cashflow';
-import { goalImpact, runAfter, tryDelay, type PlannedGoal } from '../domain/goalImpact';
+import { goalImpact, maxKeep, runAfter, tryDelay, type PlannedGoal } from '../domain/goalImpact';
 import { plannedGoals } from '../domain/goalFit';
 import type { BudgetLink } from '../domain/goalPlan';
 import { dm, dmy, money, periodLabel, plain } from '../domain/format';
@@ -81,6 +81,14 @@ export function CanBuyScreen({ onClose, onRecord }: { onClose: () => void; onRec
   const picked = pick?.key === key ? pick.id : undefined;
   const trial = useMemo(() => (picked && impact ? tryDelay(data, today, input, goals, picked, impact) : undefined), [data, today, key, goals, picked, impact]);
   const delayed = trial?.solved ? trial : undefined;
+  // Không giữ được kế hoạch: nói luôn mức mua tối đa còn giữ được. Phải thử nhiều mức nên chờ ngừng gõ mới tính.
+  const [most, setMost] = useState<number>();
+  useEffect(() => {
+    setMost(undefined);
+    if (!impact || !(impact.status === 'blocked' || impact.status === 'tradeoff' || impact.buy.reason === 'goal')) return;
+    const id = setTimeout(() => setMost(maxKeep(data, today, input, goals)), 300);
+    return () => clearTimeout(id);
+  }, [data, today, key, goals, impact]);
 
   const [pop, setPop] = useState<Pop | null>(null);
   useEffect(() => lockScroll(), []);
@@ -116,7 +124,7 @@ export function CanBuyScreen({ onClose, onRecord }: { onClose: () => void; onRec
   } else if (impact.status === 'blocked') {
     tone = 'bad';
     title = r.reason === 'limit' ? N.overLimit : B.no;
-    desc = [line, r.shortByGoal ? B.shortByGoal : '', noSalary];
+    desc = [line, r.reason === 'lock' && r.gap!.had > 0 ? t(B.gapSplit, { had: money(r.gap!.had), added: money(r.gap!.added) }) : '', r.shortByGoal ? B.shortByGoal : '', noSalary];
   } else if (impact.status === 'verify') {
     tone = 'warn';
     title = N.unsure;
@@ -144,6 +152,7 @@ export function CanBuyScreen({ onClose, onRecord }: { onClose: () => void; onRec
   }
   // Vừa đụng mục tiêu vừa vượt ngân sách / hạn mức tự đặt: vẫn nói đủ.
   if (trade && r && r.verdict === 'consider' && r.reason !== 'saving') desc.push(line);
+  if (most && !delayed) desc.push(t(N.maxKeep, { amount: money(most) }));
 
   const canMove = trade && impact!.goals.some((g) => g.delay);
   const opts = [input.months ? t(B.months, { n: input.months }) : '', splitOn && myShare < amount ? t(N.mine, { amount: money(myShare) }) : ''].filter(Boolean).join(' · ');
@@ -423,16 +432,15 @@ function MoveGoal({
   onClose: () => void;
 }) {
   const today = todayISO();
-  const list = impact.goals.filter((g) => goals.find((x) => x.id === g.id)?.state.plan);
+  const list = impact.goals.filter((g) => !g.locked && goals.find((x) => x.id === g.id)?.state.plan);
   return (
     <Sheet title={N.moveTitle} info={N.moveInfo} onClose={onClose}>
       <div className="mb-list mb-list--tall">
         {list.map((g) => {
           const trial = tryDelay(data, today, input, goals, g.id, impact);
           const d = g.delay;
-          const note = g.locked
-            ? N.locked
-            : !d || (!d.ok && d.reason !== 'tooSmall')
+          const note =
+            !d || (!d.ok && d.reason !== 'tooSmall')
               ? t(N.noTurn, { date: dm(impact.shortOn!) })
               : !d.ok
                 ? t(N.tooSmall, { max: money(d.max) })

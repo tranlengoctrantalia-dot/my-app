@@ -136,6 +136,35 @@ export function goalImpact(data: AppData, today: ISODate, x: BuyInput, goals: Pl
   };
 }
 
+/**
+ * Mua tối đa bao nhiêu thì mọi thứ giữ nguyên: đủ khoản bắt buộc, không lấn tiền mục tiêu nào, không đổi lịch góp (P0-12).
+ * 0 = chưa mua đã không giữ được kế hoạch. Không có = chưa đủ dữ liệu để nói.
+ */
+export function maxKeep(data: AppData, today: ISODate, x: BuyInput, goals: PlannedGoal[]): number | undefined {
+  const at = (amount: number): BuyInput => ({ ...x, amount, ...(x.myShare === undefined ? {} : { myShare: Math.round((x.myShare / x.amount) * amount) }) });
+  let unsure = false;
+  const keeps = (amount: number) => {
+    if (amount <= 0) return true;
+    const r = goalImpact(data, today, at(amount), goals);
+    if (r.status === 'verify') unsure = true;
+    return (r.status === 'ok' || r.status === 'noPlan') && r.buy.reason !== 'goal';
+  };
+  if (keeps(x.amount)) return unsure ? undefined : x.amount;
+  // Trả một lần: mua bớt 1đ thì dư thêm 1đ, nên đoán thẳng rồi kiểm lại hai phía; không khớp mới dò.
+  const { after, until } = canBuy(data, today, x);
+  const slack = Math.min(-after.goalShort, after.sourceLeft ?? 0, after.limitLeft ?? 0, runAfter(data, today, x, until, goals).low);
+  const guess = Math.max(0, x.amount + Math.min(0, slack));
+  if (guess < x.amount && keeps(guess) && !keeps(guess + 1)) return unsure ? undefined : guess;
+  let lo = 0;
+  let hi = x.amount;
+  while (hi - lo > 1 && !unsure) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (keeps(mid)) lo = mid;
+    else hi = mid;
+  }
+  return unsure ? undefined : lo;
+}
+
 export interface DelayTrial {
   delay: Extract<DelayResult, { ok: true }>;
   /** Phần góp ít đi của mục tiêu sau khi đồng ý (thay cho `Goal.less`). */

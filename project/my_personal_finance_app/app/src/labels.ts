@@ -294,6 +294,7 @@ export const L = {
     savingLine: 'Đủ tiền khoản bắt buộc, nhưng chưa đủ để dành {amount}.',
     // Nguồn trả không đủ / lấn tiền mục tiêu (P0-10)
     sourceLine: '{name} thiếu {amount} (đang có {left}).',
+    lockLine: 'Lấn {amount} tiền của {goals} đang khoá. App không tự lấy.',
     goalLine: 'Cần đánh đổi {amount} tiền mục tiêu đang giữ. App không tự lấy.',
     srcUnknownLine: 'Chưa nhập số dư {name} nên chưa biết có đủ trả không.',
     gapSplit: 'Đã thiếu sẵn {had}, mua thêm thì thiếu thêm {added}.',
@@ -411,6 +412,7 @@ export const L = {
     askLink: 'Tiền góp {goal} lấy từ đâu?',
     trade: 'Cần đánh đổi',
     cut: 'Cần giảm chi {amount} trước {date} để giữ kế hoạch.',
+    maxKeep: 'Mua tối đa {amount} thì giữ nguyên kế hoạch.',
     goalsKept: 'Mục tiêu vẫn đúng hẹn.',
     delayed: 'Lùi mục tiêu',
     delayReach: '{goal}: đạt {from} → {to}',
@@ -426,7 +428,6 @@ export const L = {
     goalFlow: 'Góp {goal}',
     moveTitle: 'Chọn kỳ góp muốn dời',
     moveInfo: 'Chỉ giảm một kỳ góp. Các kỳ sau giữ mức cũ, không tự góp bù. App không tự chọn mục tiêu nào.',
-    locked: 'Đang khoá',
     noTurn: 'Không có kỳ góp trước {date}',
     tooSmall: 'Chỉ góp {max}, chưa đủ bù',
     stillShort: 'Góp ít đi vẫn thiếu',

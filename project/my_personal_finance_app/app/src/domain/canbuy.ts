@@ -9,14 +9,15 @@
  * - 🔴 Chưa nên mua: ví / tài khoản được chọn không đủ trả toàn bộ giao dịch (gồm phần ứng hộ). Không tự lấy ví khác bù, chỉ gợi ý đổi nguồn (P0-10);
  *   thẻ có nhập hạn mức tín dụng mà tổng số tiền giao dịch (cả trả góp, cả phần quẹt hộ) vượt hạn mức khả dụng ước tính;
  *   hoặc bất kỳ ngày nào thiếu tiền cho khoản bắt buộc (thẻ, cố định).
- * - 🟡 Cân nhắc: đủ tiền bắt buộc nhưng lấn vào tiền mục tiêu đang giữ (app không tự lấy), chưa biết số dư nguồn trả, vượt ngân sách danh mục / ngân sách ăn tiêu / trần quẹt / ảnh hưởng để dành.
+ *   hoặc lấn vào tiền đang giữ của mục tiêu đã khoá (P0-12): nêu số lấn, cho thử nguồn khác, không tự lấy.
+ * - 🟡 Cân nhắc: đủ tiền bắt buộc nhưng lấn vào tiền đang giữ của mục tiêu có thể nhường (app không tự lấy), chưa biết số dư nguồn trả, vượt ngân sách danh mục / ngân sách ăn tiêu / trần quẹt / ảnh hưởng để dành.
  * - 🟢 Mua được: còn lại.
  */
 import { accountBalance, budgetReport, cardSettings, installmentAmount, installmentPayment, live, monthOf, monthRange, periodInfo, periodOf, shiftPeriod, statement, sum } from './calc';
 import { cashflow, type Shortage } from './cashflow';
 import { atLeastNext, forecast, type ForecastMonth, type ShortPoint } from './forecast';
 import { budgetRoom } from './coach';
-import { goalsToVerify, heldForGoals } from './goalMoney';
+import { goalsToVerify, heldForGoals, lockedHeld } from './goalMoney';
 import { cardReserve, creditAvailable } from './reserve';
 import { showCards } from './modules';
 import type { Account, AppData, ISODate, PeriodKey, Transaction } from './types';
@@ -55,6 +56,8 @@ export interface BuySide {
   sourceLeft?: number;
   /** Tiền mục tiêu đang giữ mà số dư không đủ che (tổng, hoặc riêng ví được chọn). */
   goalShort: number;
+  /** Như `goalShort`, chỉ tính mục tiêu đã khoá. */
+  lockShort: number;
   /** Tiền thực tế cuối tháng này (tiền chưa ra khỏi tài khoản thì vẫn còn). */
   endOfMonth: number;
   /** Nghĩa vụ thẻ + trả góp đến hạn tháng sau. */
@@ -63,7 +66,7 @@ export interface BuySide {
   months: ForecastMonth[];
 }
 
-export type BuyReason = 'source' | 'goal' | 'srcUnknown' | 'limit' | 'short' | 'shortWorse' | 'cap' | 'cat' | 'flex' | 'saving' | 'verify' | 'ok';
+export type BuyReason = 'source' | 'lock' | 'goal' | 'srcUnknown' | 'limit' | 'short' | 'shortWorse' | 'cap' | 'cat' | 'flex' | 'saving' | 'verify' | 'ok';
 
 /** Kết luận nếu tiền mục tiêu chưa xác minh thật ra đã ra khỏi ví (`out`) / vẫn còn trong ví (`held`). */
 export interface BuyScenario {
@@ -94,6 +97,8 @@ export interface BuyResult {
   switchTo?: { id: string; name: string }[];
   /** Có khi tiền mục tiêu chưa xác minh làm đổi kết luận (`reason` = 'verify'): đủ các kịch bản (P0-09). */
   scenarios?: BuyScenario[];
+  /** Mục tiêu đã khoá đang bị lấn (`reason` = 'lock'). */
+  locked?: string[];
   /** Mục tiêu cần xác minh nơi giữ tiền. */
   verify?: { id: string; name: string }[];
   /** Trả bằng thẻ tín dụng. */
@@ -192,13 +197,13 @@ function limitOf(data: AppData, today: ISODate, x: BuyInput): number | undefined
 }
 
 /** Một lần so trước / sau. `held` = số tiền mục tiêu giữ lại (bỏ trống = số app đang dùng). */
-function decide(data: AppData, sim: AppData, today: ISODate, x: BuyInput, until: PeriodKey, held?: number): { before: BuySide; after: BuySide; verdict: BuyResult['verdict']; reason: BuyReason; gap?: BuyGap } {
+function decide(data: AppData, sim: AppData, today: ISODate, x: BuyInput, until: PeriodKey, held?: number, as: 'low' | 'est' | 'high' = 'est'): { before: BuySide; after: BuySide; verdict: BuyResult['verdict']; reason: BuyReason; gap?: BuyGap } {
   const src = data.accounts.find((a) => a.id === x.accountId);
   const cash = !!src && src.kind !== 'credit';
   // Chưa nhập số dư ví nào: tiền lấy từ Cài đặt, khoản mua thử phải trừ tay ở đây.
   const fromSettings = cash && !data.accounts.some((a) => a.kind !== 'credit' && a.balanceAdjust !== undefined);
-  const before = side(data, today, x, until, held);
-  const after = side(sim, today, x, until, held, fromSettings ? -x.amount : 0);
+  const before = side(data, today, x, until, held, as);
+  const after = side(sim, today, x, until, held, as, fromSettings ? -x.amount : 0);
   const left = limitOf(data, today, x);
   if (left !== undefined) {
     before.limitLeft = left;
@@ -232,6 +237,11 @@ function judge(before: BuySide, after: BuySide, cash: boolean): { verdict: BuyRe
     verdict = 'no';
     reason = before.firstShort ? 'shortWorse' : 'short';
     gap = gapOf(before.deficit, after.deficit);
+  } else if (cash && after.lockShort > before.lockShort) {
+    // Đỏ: quỹ đã khoá không được đụng tới (P0-12). Tiền mục tiêu có thể nhường được tính là phần bị lấn trước.
+    verdict = 'no';
+    reason = 'lock';
+    gap = gapOf(before.lockShort, after.lockShort);
   } else if (cash && after.goalShort > before.goalShort) {
     verdict = 'consider';
     reason = 'goal';
@@ -255,7 +265,7 @@ function judge(before: BuySide, after: BuySide, cash: boolean): { verdict: BuyRe
   return { verdict, reason, ...(gap ? { gap } : {}) };
 }
 
-function side(data: AppData, today: ISODate, x: BuyInput, until: PeriodKey, held?: number, cashDelta = 0): BuySide {
+function side(data: AppData, today: ISODate, x: BuyInput, until: PeriodKey, held?: number, as: 'low' | 'est' | 'high' = 'est', cashDelta = 0): BuySide {
   const opt = { held, cashDelta };
   const sp = cashflow(data, today, opt);
   const month = monthOf(today);
@@ -285,6 +295,7 @@ function side(data: AppData, today: ISODate, x: BuyInput, until: PeriodKey, held
     capLeft,
     sourceLeft: own,
     goalShort: Math.max(uncovered(sp.setAway, sp.cash), own === undefined ? 0 : uncovered(heldHere, own)),
+    lockShort: Math.max(uncovered(lockedHeld(data, sp.held, as), sp.cash), own === undefined || !acc ? 0 : uncovered(sp.held.lockedAt[acc.id] ?? 0, own)),
     endOfMonth: sp.endOfMonth,
     nextMonthDue: sum(fc.flows.filter((f) => f.month === next && f.out && (f.kind === 'card' || f.kind === 'installment')).map((f) => f.amount)),
     months: fc.months,
@@ -309,7 +320,7 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
   if (h.low !== h.high) {
     const both = (['out', 'held'] as const).map((where) => {
       const held = where === 'out' ? h.low : h.high;
-      const { verdict, reason, after, gap } = decide(data, sim, today, x, until, held);
+      const { verdict, reason, after, gap } = decide(data, sim, today, x, until, held, where === 'out' ? 'low' : 'high');
       return { where, held, verdict, reason, after, ...(gap ? { gap } : {}) };
     });
     if (both[0].verdict !== both[1].verdict || (both[0].verdict === 'consider' && (both[0].reason !== both[1].reason || (both[0].reason === 'goal' && both[0].gap!.added !== both[1].gap!.added)))) {
@@ -321,7 +332,7 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
   }
   const shortByGoal = (reason === 'short' || reason === 'shortWorse') && h.est > 0 && !decide(data, sim, today, x, until, 0).after.firstShort;
   const switchTo =
-    !card && (reason === 'source' || reason === 'goal')
+    !card && (reason === 'source' || reason === 'lock' || reason === 'goal')
       ? data.accounts
           .filter((a) => a.kind !== 'credit' && a.id !== x.accountId && a.balanceAdjust !== undefined)
           .filter((a) => {
@@ -358,5 +369,5 @@ export function canBuy(data: AppData, today: ISODate, x: BuyInput): BuyResult {
       : card && due
         ? { kind: 'card', amount: x.amount, due }
         : { kind: 'cash', amount: x.amount };
-  return { before, after, verdict, reason, ...(gap ? { gap } : {}), ...(shortByGoal ? { shortByGoal } : {}), ...(switchTo.length ? { switchTo } : {}), ...(scenarios ? { scenarios, verify: goalsToVerify(data, h).map((g) => ({ id: g.id, name: g.name })) } : {}), card, due, monthly, until, pace: pace && pace.over > 0 ? pace : undefined, added };
+  return { before, after, verdict, reason, ...(gap ? { gap } : {}), ...(shortByGoal ? { shortByGoal } : {}), ...(switchTo.length ? { switchTo } : {}), ...(reason === 'lock' ? { locked: (data.goals ?? []).filter((g) => !g.flexible && (h.byGoal[g.id]?.est ?? 0) > 0).map((g) => g.name) } : {}), ...(scenarios ? { scenarios, verify: goalsToVerify(data, h).map((g) => ({ id: g.id, name: g.name })) } : {}), card, due, monthly, until, pace: pace && pace.over > 0 ? pace : undefined, added };
 }

@@ -48,14 +48,20 @@ it('ví A thiếu: ghi rõ thiếu bao nhiêu; bấm gợi ý mới đổi sang 
 });
 
 it('lấn tiền mục tiêu: Cân nhắc, ghi số cần đánh đổi', () => {
-  open(10, 0, [{ id: 'q', name: 'Quỹ', target: 9 * M, deposits: [{ date: '2026-12-20', amount: 3 * M, at: 'A' }] }]);
+  open(10, 0, [{ id: 'q', name: 'Quỹ', target: 9 * M, flexible: true, deposits: [{ date: '2026-12-20', amount: 3 * M, at: 'A' }] }]);
   type('9000000');
   expect(result()).toMatch(/Cân nhắc.*đánh đổi 2\.000\.000/);
 });
 
 it('chưa rõ tiền mục tiêu ở đâu mà đổi kết luận: hiện hai kịch bản, tên mục tiêu', () => {
-  open(10, 0, [{ id: 'q', name: 'Quỹ', target: 9 * M, deposits: [{ date: '2026-12-20', amount: 3 * M, opening: true }] }]);
+  open(10, 0, [{ id: 'q', name: 'Quỹ', target: 9 * M, flexible: true, deposits: [{ date: '2026-12-20', amount: 3 * M, opening: true }] }]);
   type('9000000');
   expect(result()).toMatch(/Chưa kết luận được.*Quỹ/);
   expect([...document.querySelectorAll('[data-buy-scenarios] dd')].map((x) => x.textContent)).toEqual(['Mua được', 'Cân nhắc']);
+});
+
+it('lấn quỹ khoá: Chưa nên mua, ghi số lấn', () => {
+  open(10, 0, [{ id: 'q', name: 'Quỹ', target: 9 * M, deposits: [{ date: '2026-12-20', amount: 3 * M, at: 'A' }] }]);
+  type('9000000');
+  expect(result()).toMatch(/Chưa nên mua.*2\.000\.000/);
 });
