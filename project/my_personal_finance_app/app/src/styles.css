@@ -6305,3 +6305,7 @@ body:has(.pick-bar) .bot {
 .split-living b {
   font-size: 22px;
 }
+
+/* ================= Mốc còn phải trả của thẻ (P0-11) ================= */
+.due-list li > .gap-row { grid-column: 1 / -1; margin: 4px 0 0; }
+.period-rows .gap-row { margin: 4px 0 8px; }

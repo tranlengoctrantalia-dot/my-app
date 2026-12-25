@@ -3,11 +3,14 @@
  * Phần chênh giữa số app tính và số xác nhận để riêng: không tạo giao dịch, không vào thu / chi.
  * Hàm thuần: trả dữ liệu mới, không sửa `data`.
  */
-import { accountMoves, adjustFor, balanceAnchor, cardPayments, isIncome, live, markedSettled, pendingMoves, periodLeft, periodOwed, receiptKey, sum, type Move } from './calc';
+import {
+  accountMoves, adjustFor, balanceAnchor, installmentAmount, isIncome, leftMark, leftScope, live, markedSettled, pendingMoves, periodLeft, periodOwed, receiptKey, seenId,
+  statement, statementPaid, stmtPeriodOf, sum, type Move,
+} from './calc';
 import { uid } from './format';
 import { repaidTwice } from './match';
 import { splitsOf } from './split';
-import type { Account, AppData, BalanceMark, FigureCheck, ISODate, PaidEntry, PeriodKey, Review, Transaction } from './types';
+import type { Account, AppData, BalanceMark, FigureCheck, ISODate, LeftMark, PaidEntry, PeriodKey, Review, Transaction } from './types';
 
 /** Quá số ngày này chưa xác nhận lại thì nhắc cập nhật. */
 export const STALE_DAYS = 14;
@@ -305,38 +308,157 @@ export interface QuickUpdate {
   checks: FigureCheck[];
 }
 
-const withCard = (a: Account, p: PeriodKey, v: { confirmed?: number; outside?: number }): Account => {
-  const put = (m: Record<PeriodKey, number> | undefined, n?: number) => {
-    const { [p]: _p, ...rest } = m ?? {};
-    return n === undefined ? (Object.keys(rest).length ? rest : undefined) : { ...rest, [p]: n };
-  };
-  const { confirmed, paidOutside, ...rest } = a;
-  const c = put(confirmed, v.confirmed);
-  const o = put(paidOutside, v.outside);
-  return { ...rest, ...(c ? { confirmed: c } : {}), ...(o ? { paidOutside: o } : {}) };
-};
-const cardFigures = (a: Account, p: PeriodKey) => ({ confirmed: a.confirmed?.[p], outside: a.paidOutside?.[p] });
+/* ---------- Mốc "còn phải trả" của thẻ (P0-11) ---------- */
 
-/** Đặt "còn phải trả" của một kỳ: ít hơn app → phần chênh là đã trả ngoài app; nhiều hơn → theo số ngân hàng. */
-export function setCardLeft(data: AppData, cardId: string, period: PeriodKey, left: number): AppData {
-  if (markedSettled(data, cardId, period)) return data;
-  let d = data;
-  // Số app đang đúng với ngân hàng: chốt luôn số sao kê nếu chưa chốt.
-  if (left === periodLeft(d, cardId, period)) {
-    const f = cardFigures(find(d, cardId)!, period);
-    return f.confirmed === undefined ? setAccount(d, cardId, (a) => withCard(a, period, { ...f, confirmed: periodOwed(d, cardId, period) })) : d;
-  }
-  for (let i = 0; i < 4; i++) {
-    const diff = left - periodLeft(d, cardId, period);
-    if (!diff) break;
-    const f = cardFigures(find(d, cardId)!, period);
-    const back = Math.min(f.outside ?? 0, Math.max(0, diff));
-    const next =
-      diff < 0 ? { ...f, outside: (f.outside ?? 0) - diff } : back ? { ...f, outside: f.outside! - back || undefined } : { ...f, confirmed: (cardPayments(d, cardId).get(period) ?? 0) + left };
-    d = setAccount(d, cardId, (a) => withCard(a, period, next));
-  }
-  return d;
+const withLeft = (a: Account, p: PeriodKey, list: LeftMark[]): Account => {
+  const { [p]: _p, ...others } = a.leftAt ?? {};
+  const { leftAt: _l, ...rest } = a;
+  const leftAt = list.length ? { ...others, [p]: list } : others;
+  return Object.keys(leftAt).length ? { ...rest, leftAt } : rest;
+};
+
+/** Khoản có thể làm giảm số còn phải trả của thẻ: lần trả thẻ, hoàn tiền về thẻ. */
+const lowers = (t: Transaction, cardId: string) => (t.kind === 'transfer' && t.toAccountId === cardId) || (!t.kind && t.accountId === cardId && t.amount < 0);
+const convOf = (data: AppData, cardId: string, p: PeriodKey) => {
+  const moved = data.transactions.filter((t) => t.installmentId && t.accountId === cardId && stmtPeriodOf(data, t) === p);
+  return `${moved.length}:${sum(moved.map((t) => t.amount))}:${sum(data.installments.filter((i) => i.accountId === cardId).map((i) => installmentAmount(i, p)))}`;
+};
+
+/**
+ * Người dùng xác nhận kỳ này CÒN phải trả `left`. Chỉ thêm mốc: không đổi số sao kê, không tạo giao dịch, không ghi trả ngoài app.
+ * Phần chênh với số app tính để là "chưa rõ" cho tới khi người dùng giải thích.
+ */
+export function setCardLeft(data: AppData, cardId: string, period: PeriodKey, left: number, date: ISODate, ts: number): AppData {
+  const card = find(data, cardId);
+  if (card?.kind !== 'credit' || markedSettled(data, cardId, period)) return data;
+  const mark: LeftMark = {
+    id: uid(),
+    date,
+    ts,
+    left: Math.max(0, left),
+    seen: Object.fromEntries(live(data).filter((t) => lowers(t, cardId) && t.date <= date).map((t) => [t.id, t.amount])),
+    was: {
+      ...(card.confirmed?.[period] === undefined ? {} : { confirmed: card.confirmed[period] }),
+      app: statement(data, period, cardId).total,
+      outside: card.paidOutside?.[period] ?? 0,
+      conv: convOf(data, cardId, period),
+    },
+  };
+  return setAccount(data, cardId, (a) => withLeft(a, period, [...(a.leftAt?.[period] ?? []), mark]));
 }
+
+/** Bỏ một lần xác nhận: về mốc trước đó, không có thì về số app tính. Khoản ghi sau đó vẫn giữ. */
+export const dropCardLeft = (data: AppData, cardId: string, period: PeriodKey, id: string) =>
+  setAccount(data, cardId, (a) => withLeft(a, period, (a.leftAt?.[period] ?? []).filter((m) => m.id !== id)));
+
+/** Trả lời khoản cùng ngày: đã nằm trong số vừa xác nhận, hay xảy ra sau. */
+export function answerCardLeft(data: AppData, cardId: string, period: PeriodKey, txId: string, scope: 'in' | 'after'): AppData {
+  const t = data.transactions.find((x) => x.id === txId);
+  if (!t) return data;
+  return setAccount(data, cardId, (a) => {
+    const list = a.leftAt?.[period] ?? [];
+    const m = list[list.length - 1];
+    if (!m) return a;
+    const { [txId]: _s, ...seen } = m.seen;
+    const after = (m.after ?? []).filter((x) => x !== txId);
+    return withLeft(a, period, [...list.slice(0, -1), scope === 'in' ? { ...m, seen: { ...seen, [txId]: t.amount }, after } : { ...m, seen, after: [...after, txId] }]);
+  });
+}
+
+export interface LeftView {
+  mark: LeftMark;
+  /** Số sao kê (đã xác nhận, không thì app tính). */
+  owed: number;
+  /** Đã ghi là trả trong app (gồm hoàn tiền trừ vào kỳ). */
+  paid: number;
+  /** Người dùng ghi đã trả ngoài app. */
+  outside: number;
+  left: number;
+  /** Sao kê − đã trả − còn phải trả: chưa rõ vì sao. Âm = ngân hàng đòi nhiều hơn số app biết. */
+  unknown: number;
+  /** Khoản cùng ngày chưa rõ trước hay sau mốc. */
+  asks: Transaction[];
+  /**
+   * Căn cứ của mốc đã đổi: `statement` số sao kê mới mâu thuẫn; `payment` lần trả / hoàn đã tính trong mốc bị sửa, xoá;
+   * `less` giao dịch của kỳ bớt đi; `installment` đổi trả góp; `outside` khoản trả ngoài app bị bỏ.
+   */
+  why: ('statement' | 'payment' | 'less' | 'installment' | 'outside')[];
+}
+
+/** Mốc còn phải trả của một kỳ và tình trạng hiệu lực. */
+export function leftView(data: AppData, cardId: string, period: PeriodKey): LeftView | undefined {
+  const mark = leftMark(data, cardId, period);
+  const card = find(data, cardId);
+  if (!mark || !card || markedSettled(data, cardId, period)) return undefined;
+  const { was } = mark;
+  const owed = periodOwed(data, cardId, period);
+  const left = periodLeft(data, cardId, period);
+  const outside = card.paidOutside?.[period] ?? 0;
+  const paid = statementPaid(data, period, cardId) - outside;
+  const confirmed = card.confirmed?.[period];
+  const cards = live(data).filter((t) => lowers(t, cardId));
+  const why: LeftView['why'] = [];
+  // Số sao kê mới: còn nợ nhiều hơn sao kê, hoặc sao kê − đã trả lại ít hơn số còn.
+  if (confirmed !== was.confirmed && (owed < mark.left || (confirmed !== undefined && owed - paid - outside < left))) why.push('statement');
+  if (
+    Object.entries(mark.seen).some(([id, amount]) => {
+      const t = cards.find((x) => seenId(mark, x) === id);
+      return !t || t.amount !== amount || t.date > mark.date;
+    })
+  )
+    why.push('payment');
+  if (convOf(data, cardId, period) !== was.conv) why.push('installment');
+  else if (confirmed === undefined && statement(data, period, cardId).total < was.app) why.push('less');
+  if (outside < was.outside) why.push('outside');
+  return { mark, owed, paid, outside, left, unknown: owed - paid - outside - left, asks: cards.filter((t) => leftScope(mark, t) === 'ask'), why };
+}
+
+/** Mốc cần người dùng xem lại (mọi thẻ). */
+export const leftChecks = (data: AppData) =>
+  data.accounts
+    .filter((a) => a.leftAt)
+    .flatMap((a) => Object.keys(a.leftAt!).map((period) => ({ cardId: a.id, period, view: leftView(data, a.id, period) })))
+    .filter((x): x is { cardId: string; period: PeriodKey; view: LeftView } => !!x.view && (x.view.why.length > 0 || x.view.asks.length > 0))
+    .sort((a, b) => a.period.localeCompare(b.period));
+
+/* ---------- Khoản "trả ngoài app" do bản cũ tự ghi ---------- */
+
+export interface OutsideGuess {
+  cardId: string;
+  period: PeriodKey;
+  amount: number;
+  reviewId: string;
+  date: ISODate;
+}
+
+const dropReviewCard = (data: AppData, reviewId: string, cardId: string, period: PeriodKey): AppData => ({
+  ...data,
+  reviews: data.reviews?.map((r) => (r.id === reviewId ? { ...r, cards: r.cards.filter((c) => c.accountId !== cardId || c.period !== period) } : r)),
+});
+
+/** Có dấu vết trong lịch sử Cập nhật nhanh là app tự ghi. Không có dấu vết thì không kết luận. */
+export const outsideGuesses = (data: AppData): OutsideGuess[] =>
+  (data.reviews ?? []).flatMap((r) =>
+    r.cards.flatMap((c) => {
+      const amount = Math.min((c.now?.outside ?? 0) - (c.was?.outside ?? 0), find(data, c.accountId)?.paidOutside?.[c.period] ?? 0);
+      return amount > 0 ? [{ cardId: c.accountId, period: c.period, amount, reviewId: r.id, date: r.date }] : [];
+    }),
+  );
+
+/** Người dùng trả lời: `paid` = có trả thật (giữ, ghi rõ nguồn); không thì bỏ đúng phần app tự ghi. */
+export function answerOutside(data: AppData, g: OutsideGuess, paid: boolean, ts: number): AppData {
+  const d = dropReviewCard(data, g.reviewId, g.cardId, g.period);
+  return setAccount(d, g.cardId, (a) => (paid ? { ...a, outsideLog: [...(a.outsideLog ?? []), { period: g.period, amount: g.amount, date: g.date, ts }] } : lessOutside(a, g.period, g.amount)));
+}
+
+const lessOutside = (a: Account, p: PeriodKey, amount: number): Account => {
+  const { [p]: cur = 0, ...rest } = a.paidOutside ?? {};
+  const { paidOutside: _o, ...acc } = a;
+  const paidOutside = cur > amount ? { ...rest, [p]: cur - amount } : rest;
+  return Object.keys(paidOutside).length ? { ...acc, paidOutside } : acc;
+};
+
+/* ---------- Lượt cập nhật ---------- */
 
 export function quickUpdate(data: AppData, q: QuickUpdate): AppData {
   if (!q.balances.length && !q.cards.length && !q.checks.length) return data;
@@ -349,26 +471,34 @@ export function quickUpdate(data: AppData, q: QuickUpdate): AppData {
     if (made) review.marks.push({ accountId: b.accountId, markId: made.id });
   }
   for (const c of q.cards) {
-    const was = find(d, c.accountId);
-    if (!was) continue;
-    d = setCardLeft(d, c.accountId, c.period, c.left);
-    review.cards.push({ accountId: c.accountId, period: c.period, was: cardFigures(was, c.period), now: cardFigures(find(d, c.accountId)!, c.period) });
+    const n = find(d, c.accountId)?.leftAt?.[c.period]?.length ?? 0;
+    d = setCardLeft(d, c.accountId, c.period, c.left, q.date, q.ts);
+    const made = find(d, c.accountId)?.leftAt?.[c.period]?.[n];
+    if (made) review.cards.push({ accountId: c.accountId, period: c.period, markId: made.id });
   }
   return { ...d, reviews: [review, ...(data.reviews ?? [])].slice(0, 30) };
 }
 
-/** Hoàn tác cả lượt. Số thẻ đã được sửa lại sau đó thì giữ số mới. */
+/** Hoàn tác cả lượt: chỉ bỏ các mốc của lượt đó. Số sao kê, khoản trả ghi sau đó giữ nguyên. */
 export function undoReview(data: AppData, id: string): AppData {
   const r = data.reviews?.find((x) => x.id === id);
   if (!r) return data;
   let d = r.marks.reduce((x, m) => undoMark(x, m.accountId, m.markId), data);
   for (const c of [...r.cards].reverse()) {
-    const cur = find(d, c.accountId);
-    const f = cur && cardFigures(cur, c.period);
-    if (f && f.confirmed === c.now.confirmed && f.outside === c.now.outside) d = setAccount(d, c.accountId, (a) => withCard(a, c.period, c.was));
+    if (c.markId) {
+      d = dropCardLeft(d, c.accountId, c.period, c.markId);
+      continue;
+    }
+    // Lượt của bản cũ: bỏ đúng phần app đã tự ghi, số người dùng sửa sau đó giữ nguyên.
+    d = setAccount(d, c.accountId, (a) => {
+      const extra = (c.now?.outside ?? 0) - (c.was?.outside ?? 0);
+      const x = extra > 0 ? lessOutside(a, c.period, extra) : extra < 0 && a.paidOutside?.[c.period] === c.now?.outside ? { ...a, paidOutside: { ...a.paidOutside, [c.period]: c.was!.outside! } } : a;
+      if (c.now?.confirmed === c.was?.confirmed || x.confirmed?.[c.period] !== c.now?.confirmed) return x;
+      const { [c.period]: _c, ...rest } = x.confirmed ?? {};
+      const confirmed = c.was?.confirmed === undefined ? rest : { ...rest, [c.period]: c.was.confirmed };
+      const { confirmed: _x, ...acc } = x;
+      return Object.keys(confirmed).length ? { ...acc, confirmed } : acc;
+    });
   }
   return { ...d, reviews: d.reviews!.filter((x) => x.id !== id) };
 }
-
-
-

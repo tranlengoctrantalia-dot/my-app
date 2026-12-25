@@ -10,7 +10,7 @@ import { refundBacks, refundChecks, refundPending, type BackStatus } from './ref
 import type { Cashflow, Flow, Shortage } from './cashflow';
 import { forecast } from './forecast';
 import type { CardReserve } from './reserve';
-import { accountState, openAsks } from './marks';
+import { accountState, leftChecks, openAsks, outsideGuesses } from './marks';
 import { daysTo, salaryPlanOf, salaryWindow, type SalaryWindow } from './payday';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
@@ -227,7 +227,9 @@ export type Todo =
   /** Giao diện 2.0 (TASK-0026): thẻ sắp tới hạn; số cần xác nhận; quanh ngày lương thì gợi ý chia lương. */
   | { kind: 'due'; card: Account; amount: number; period: PeriodKey; due: ISODate; reserve: CardReserve }
   | { kind: 'confirm'; asks: number; accounts: string[] }
-  | { kind: 'split'; window: SalaryWindow };
+  | { kind: 'split'; window: SalaryWindow }
+  /** Mốc còn phải trả của thẻ mất căn cứ, có khoản cùng ngày chưa rõ, hoặc khoản trả ngoài app do bản cũ tự ghi (P0-11). */
+  | { kind: 'cardLeft'; card: Account; period: PeriodKey };
 
 /** Đỏ = rủi ro (thiếu tiền nghĩa vụ), cam = cần để ý, trung tính = nhắc. */
 export const todoTone = (t: Todo): 'risk' | 'warn' | 'info' =>
@@ -285,6 +287,10 @@ export function homeTodos(data: AppData, sp: Cashflow, today: ISODate, extra: Pa
   const asks = openAsks(data, today).length;
   const accounts = data.accounts.filter((a) => a.kind !== 'credit' && ['open', 'stale'].includes(accountState(data, a.id, today).state)).map((a) => a.name);
   const confirm: Todo[] = asks || accounts.length ? [{ kind: 'confirm', asks, accounts }] : [];
+  const cardLeft: Todo[] = [...new Map([...leftChecks(data), ...outsideGuesses(data)].map((x) => [`${x.cardId}:${x.period}`, x])).values()].flatMap((x) => {
+    const card = data.accounts.find((a) => a.id === x.cardId);
+    return card ? [{ kind: 'cardLeft' as const, card, period: x.period }] : [];
+  });
   const w = salaryWindow(data, today);
   // Còn đang hỏi lương đã về chưa thì hỏi trước, chưa gợi ý chia.
   const split: Todo[] = w && !salaryPlanOf(data, w.period) && !base.some((t) => t.kind === 'salary') ? [{ kind: 'split', window: w }] : [];
@@ -292,5 +298,5 @@ export function homeTodos(data: AppData, sp: Cashflow, today: ISODate, extra: Pa
   const statement = base.filter((t) => t.kind === 'statement');
   const salary = base.filter((t) => t.kind === 'salary');
   const other = base.filter((t) => !risk.includes(t) && t.kind !== 'statement' && t.kind !== 'salary');
-  return [...risk, ...due, ...confirm, ...statement, ...salary, ...split, ...other];
+  return [...risk, ...due, ...cardLeft, ...confirm, ...statement, ...salary, ...split, ...other];
 }

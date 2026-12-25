@@ -2,10 +2,10 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useState, ty
 import { starterCategories, starterData } from './data/starter';
 import { mergeSamePeople, migratePeople, migratePresets } from './domain/split';
 import { dropCardMatch } from './domain/reconcile';
-import type { Account, AppData, BalanceMark, Budget, Category, Goal, Installment, Recurring, Settings, Transaction, SalaryPlan } from './domain/types';
+import type { Account, AppData, BalanceMark, Budget, Category, Goal, Installment, Recurring, Settings, Transaction, SalaryPlan, PeriodKey } from './domain/types';
 import { installmentParts, pinOnCutoff, recurringDue, todayISO } from './domain/calc';
 import { dropSalaryPlan, saveSalaryPlan } from './domain/payday';
-import { answerScope, confirmBalance, healLinks, linkReceipt, patchMark, quickUpdate, receiveInto, stopTracking, undoMark, undoReview, unlinkReceipt, type QuickUpdate } from './domain/marks';
+import { answerCardLeft, answerOutside, answerScope, confirmBalance, dropCardLeft, healLinks, setCardLeft, type OutsideGuess, linkReceipt, patchMark, quickUpdate, receiveInto, stopTracking, undoMark, undoReview, unlinkReceipt, type QuickUpdate } from './domain/marks';
 import { withImport } from './domain/match';
 import { findPreset, splitByRatio } from './domain/split';
 import { uid } from './domain/format';
@@ -48,6 +48,10 @@ type Action =
   | { type: 'receiveInto'; person: string; ts: number; to: string }
   | ({ type: 'quickUpdate' } & QuickUpdate)
   | { type: 'undoReview'; id: string }
+  | { type: 'cardLeft'; accountId: string; period: PeriodKey; left: number; date: string; ts: number }
+  | { type: 'dropCardLeft'; accountId: string; period: PeriodKey; id: string }
+  | { type: 'answerCardLeft'; accountId: string; period: PeriodKey; txId: string; scope: 'in' | 'after' }
+  | { type: 'answerOutside'; guess: OutsideGuess; paid: boolean }
   /** Lưu / bỏ cách chia lương của một kỳ (TASK-0026). */
   | { type: 'salaryPlan'; plan: SalaryPlan }
   | { type: 'dropSalaryPlan'; period: string }
@@ -216,6 +220,14 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
       return saveSalaryPlan(s, a.plan);
     case 'dropSalaryPlan':
       return dropSalaryPlan(s, a.period);
+    case 'cardLeft':
+      return setCardLeft(s, a.accountId, a.period, a.left, a.date, a.ts);
+    case 'dropCardLeft':
+      return dropCardLeft(s, a.accountId, a.period, a.id);
+    case 'answerCardLeft':
+      return answerCardLeft(s, a.accountId, a.period, a.txId, a.scope);
+    case 'answerOutside':
+      return answerOutside(s, a.guess, a.paid, Date.now());
     case 'undoReview':
       return undoReview(s, a.id);
     case 'settings':

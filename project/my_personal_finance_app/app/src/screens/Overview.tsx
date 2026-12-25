@@ -4,9 +4,10 @@
  * Các ô cũ (Tài sản, Nợ, Mục tiêu, Lịch, Xu hướng) chuyển sang Kế hoạch / Tôi.
  */
 import { cardReserves, creditAvailable } from '../domain/reserve';
+import { CardLeftSheet } from '../components/CardLeft';
 import { DupSheet } from '../components/DupSheet';
 import { useEffect, useRef, useState } from 'react';
-import { budgetReport, monthOf, salaryCategoryIds, salaryState, shiftPeriod, todayISO, txInPeriod, type SalaryNote, type SalaryState } from '../domain/calc';
+import { budgetReport, cardSettings, monthOf, periodInfo, salaryCategoryIds, salaryState, shiftPeriod, todayISO, txInPeriod, type SalaryNote, type SalaryState } from '../domain/calc';
 import { owedIncoming } from '../domain/advice';
 import { MoneyInput } from '../components/ui';
 import { oddTransactions, type Odd } from '../domain/insights';
@@ -120,6 +121,7 @@ export function Overview({
   const [pinOpen, setPinOpen] = useState(false);
   const [allTodo, setAllTodo] = useState(false);
   const [untilOpen, setUntilOpen] = useState(false);
+  const [cardLeft, setCardLeft] = useState<Extract<Todo, { kind: 'cardLeft' }> | null>(null);
   const [splitting, setSplitting] = useState<SalaryWindow | null>(null);
   const [keptList, setKept] = useStored('vi-cua-nang/surplus-kept');
   const [oddSeenList, setOddSeen] = useStored('vi-cua-nang/odd-seen');
@@ -155,6 +157,7 @@ export function Overview({
   const tapTodo = (x: Todo) => {
     if (x.kind === 'due') setPaying(x.reserve);
     else if (x.kind === 'confirm') setWallet(true);
+    else if (x.kind === 'cardLeft') setCardLeft(x);
     else if (x.kind === 'split') setSplitting(x.window);
     else if (x.kind === 'overdue' || x.kind === 'statement') go('card');
     else if (x.kind === 'short' || x.kind === 'saving') setPlanOpen(true);
@@ -363,6 +366,7 @@ export function Overview({
           onClose={() => setUntilOpen(false)}
         />
       )}
+      {cardLeft && <CardLeftSheet card={cardLeft.card} period={cardLeft.period} onClose={() => setCardLeft(null)} />}
       {splitting && <SplitSheet window={splitting} onClose={() => setSplitting(null)} />}
       {spendOpen && (
         <SpendSheet
@@ -531,6 +535,11 @@ function useTodoText({ x, onTap, onPay }: TodoProps) {
       title = tr(L.home2.split, { m: Number(x.window.period.slice(5)) });
       sub = x.window.arrived ? tr(L.home2.splitGot, { amount: money(x.window.pay) }) : tr(L.home2.splitSub, { amount: money(x.window.pay), date: dm(x.window.date) });
       act = L.home2.splitAct;
+      break;
+    case 'cardLeft':
+      title = tr(L.cardLeft.todo, { card: cardName(x.card) });
+      sub = tr(L.moneyTab.due, { date: dm(periodInfo(x.period, cardSettings(data, x.card.id)).due) });
+      act = D.check;
       break;
     case 'remind':
       title = D.remind;

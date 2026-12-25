@@ -25,7 +25,7 @@ interface Row {
 }
 
 /** Ô tiền phân biệt "để trống" (giữ số cũ) với số 0 (ví đã hết tiền). */
-function Cell({ label, value, placeholder, onChange }: { label: string; value?: number; placeholder: string; onChange: (n?: number) => void }) {
+export function Cell({ label, value, placeholder, onChange }: { label: string; value?: number; placeholder: string; onChange: (n?: number) => void }) {
   return (
     <div className="money-input">
       <input aria-label={label} inputMode="numeric" placeholder={placeholder} value={value === undefined ? '' : value === 0 ? '0' : plain(value)} onChange={(e) => onChange(/\d/.test(e.target.value) ? Math.abs(parseMoney(e.target.value)) : undefined)} />

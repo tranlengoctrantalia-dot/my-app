@@ -130,18 +130,24 @@ export function cardReserve(data: AppData, card: Account, today: ISODate): CardR
   };
 }
 
-/** "Đã trả ngoài app": ghi số tiền đã trả ở ngân hàng cho kỳ (cộng dồn). Số sao kê giữ nguyên, ví không đổi. */
-export function markPaidOutside(card: Account, period: PeriodKey, amount: number): Account {
+/** "Đã trả ngoài app": người dùng xác nhận đã trả ở ngân hàng cho kỳ (cộng dồn). Số sao kê giữ nguyên, ví không đổi. */
+export function markPaidOutside(card: Account, period: PeriodKey, amount: number, date?: ISODate, ts = 0): Account {
   const was = card.paidOutside?.[period] ?? 0;
-  return { ...card, paidOutside: { ...(card.paidOutside ?? {}), [period]: was + amount } };
+  return { ...card, paidOutside: { ...(card.paidOutside ?? {}), [period]: was + amount }, ...(date ? { outsideLog: [...(card.outsideLog ?? []), { period, amount, date, ts }] } : {}) };
 }
 
 /** Hoàn tác "Đã trả ngoài app" của một kỳ. */
 export function undoPaidOutside(card: Account, period: PeriodKey): Account {
   const rest = { ...(card.paidOutside ?? {}) };
   delete rest[period];
-  return { ...card, paidOutside: rest };
+  const { outsideLog, ...acc } = card;
+  const log = (outsideLog ?? []).filter((x) => x.period !== period);
+  return { ...acc, paidOutside: rest, ...(log.length ? { outsideLog: log } : {}) };
 }
+
+/** Phần trả ngoài app không có lần xác nhận nào của người dùng (ghi từ bản cũ). */
+export const outsideUnknown = (card: Account, period: PeriodKey) =>
+  Math.max(0, (card.paidOutside?.[period] ?? 0) - sum((card.outsideLog ?? []).filter((x) => x.period === period).map((x) => x.amount)));
 
 /* ---------- Kỳ cũ đã tất toán ở ngân hàng (Đợt 3d.2) ---------- */
 

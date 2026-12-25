@@ -38,6 +38,20 @@ export interface BalanceMark {
   causes?: { key: string; amount: number }[];
 }
 
+/** Một lần người dùng xác nhận ngân hàng báo kỳ này CÒN phải trả bao nhiêu (P0-11). */
+export interface LeftMark {
+  id: string;
+  date: ISODate;
+  ts: number;
+  left: number;
+  /** Lần trả / hoàn tiền của thẻ đã ghi tới ngày này (id → số tiền): đã nằm trong `left`, không trừ lại. */
+  seen: Record<string, number>;
+  /** Cùng ngày, người dùng trả lời là xảy ra SAU lúc xác nhận: trừ một lần. */
+  after?: string[];
+  /** Căn cứ lúc xác nhận, để biết khi nào phải xem lại. `conv` = các khoản chuyển trả góp của kỳ. */
+  was: { confirmed?: number; app: number; outside: number; conv: string };
+}
+
 export interface Account {
   id: string;
   name: string;
@@ -60,6 +74,10 @@ export interface Account {
   confirmed?: Record<PeriodKey, number>;
   /** Thẻ: tiền đã trả ở ngân hàng mà không ghi trong app, theo kỳ. Không trừ ví, không đổi số sao kê; xoá = hoàn tác. */
   paidOutside?: Record<PeriodKey, number>;
+  /** Từng lần người dùng XÁC NHẬN đã trả ngoài app (P0-11). Phần `paidOutside` không có ở đây là ghi từ bản cũ, chưa rõ nguồn. */
+  outsideLog?: { period: PeriodKey; amount: number; date: ISODate; ts: number }[];
+  /** Thẻ: các lần xác nhận "còn phải trả" theo kỳ (P0-11), cũ → mới; mốc cuối đang dùng. Không phải số sao kê, không phải khoản trả. */
+  leftAt?: Record<PeriodKey, LeftMark[]>;
   /**
    * Thẻ: người dùng xác nhận ngân hàng báo đã tất toán mọi kỳ tới `through` (TASK-0021 Đợt 3d.2). Các kỳ ≤ `through` còn 0;
    * các lần trả trong `pays` (id giao dịch) là tiền đã trả cho các kỳ đó, không chia cho kỳ nào khác.
@@ -423,6 +441,7 @@ export interface Review {
   date: ISODate;
   ts: number;
   marks: { accountId: string; markId: string }[];
-  cards: { accountId: string; period: PeriodKey; was: { confirmed?: number; outside?: number }; now: { confirmed?: number; outside?: number } }[];
+  /** `markId` (P0-11) = mốc còn phải trả. Lượt cũ có `was` / `now`: app từng tự ghi phần chênh thành trả ngoài app. */
+  cards: { accountId: string; period: PeriodKey; markId?: string; was?: { confirmed?: number; outside?: number }; now?: { confirmed?: number; outside?: number } }[];
   checks: FigureCheck[];
 }

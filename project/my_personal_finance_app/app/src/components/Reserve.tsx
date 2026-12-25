@@ -8,7 +8,7 @@ import { cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, today
 import { refundChecks, refundsOpen, refundState } from '../domain/refund';
 import { RefundSheet } from './Refund';
 import { dm, money, uid } from '../domain/format';
-import { confirmHistory, creditAvailable, historyPayments, markPaidOutside, saveGoal, undoHistory, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
+import { confirmHistory, creditAvailable, historyPayments, markPaidOutside, outsideUnknown, saveGoal, undoHistory, undoPaidOutside, type CardPeriod, type CardReserve } from '../domain/reserve';
 import type { Cashflow as Spendable } from '../domain/cashflow';
 import { payOldestFirst, personName, splitsOf } from '../domain/split';
 import type { Account, Counterparty, PeriodKey, Transaction } from '../domain/types';
@@ -16,6 +16,8 @@ import { useLookups, useStore } from '../store';
 import { Card, Info, MoneyInput, Sheet } from './ui';
 import { CatBadge, Icon } from './icons';
 import { NewTip } from './WhatsNew';
+import { LeftRow } from './CardLeft';
+import { outsideGuesses } from '../domain/marks';
 import { L } from '../labels';
 import { t } from '../i18n';
 
@@ -282,7 +284,7 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
   const checks = refundChecks(data, today);
   const refunds = [...refundsOpen(data), ...checks.filter((c) => c.arrived).map((c) => c.tx)];
   const toCheck = new Set(checks.map((c) => c.tx.id));
-  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0 || !!r.card.history);
+  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0 || !!r.card.leftAt || !!r.card.history);
   if (!shown.length) return null;
   return (
     <Card title={R.title} info={R.cardInfo}>
@@ -353,8 +355,19 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                         </button>
                       </small>
                     )}
+                    {p.status !== 'running' && <LeftRow card={r.card} period={p.period} />}
                   </li>
                 ))}
+                {/* Kỳ ngân hàng báo đã hết nợ: vẫn xem lại, bỏ được. */}
+                {[...new Set([...Object.keys(r.card.leftAt ?? {}), ...outsideGuesses(data).filter((g) => g.cardId === r.card.id).map((g) => g.period)])]
+                  .filter((p) => !r.periods.some((x) => x.period === p))
+                  .sort()
+                  .slice(-3)
+                  .map((p) => (
+                    <li key={`left-${p}`}>
+                      <LeftRow card={r.card} period={p} />
+                    </li>
+                  ))}
                 {r.periods.length > 1 && (
                   <li className="period-rows__total">
                     <span>{R.totalDebt}</span>
@@ -423,7 +436,10 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
                           <li key={per} className="owed-row">
                             <span>
                               <b>{t(R.periodLine, { date: dm(periodInfo(per, cardSettings(data, r.card.id)).due) })}</b>
-                              <small>{money(amount)}</small>
+                              <small>
+                                {money(amount)}
+                                {outsideUnknown(r.card, per) > 0 && ` · ${R.outsideNoLog}`}
+                              </small>
                             </span>
                             <button className="chip" onClick={() => dispatch({ type: 'upsertAccount', account: undoPaidOutside(r.card, per) })}>
                               {R.undo}
@@ -608,7 +624,7 @@ export function PaySheet({ r, onPay, onClose }: { r: CardReserve; onPay: (amount
             if (mode === 'outside' && p) {
               if (!confirm(R.paidOutsideConfirm)) return;
               // Chỉ ghi số sao kê = số đã trả: không tạo giao dịch, ví không đổi.
-              dispatch({ type: 'upsertAccount', account: markPaidOutside(r.card, p.period, p.left) });
+              dispatch({ type: 'upsertAccount', account: markPaidOutside(r.card, p.period, p.left, todayISO(), Date.now()) });
               onClose();
             } else onPay(mode === 'part' ? amount : full, period === ALL || period === CLOSED ? r.periods[0].period : period);
           }}
@@ -635,7 +651,7 @@ function ConfirmSheet({ card, p, onClose }: { card: Account; p: CardPeriod; onCl
   // Phần còn lại đã trả ở ngân hàng (app không ghi): ghi riêng "trả ngoài app", số sao kê giữ nguyên. Hoàn tác ở Chi tiết.
   const paidOutside = () => {
     if (!confirm(R.paidOutsideConfirm)) return;
-    dispatch({ type: 'upsertAccount', account: markPaidOutside(card, p.period, p.left) });
+    dispatch({ type: 'upsertAccount', account: markPaidOutside(card, p.period, p.left, todayISO(), Date.now()) });
     onClose();
   };
   return (

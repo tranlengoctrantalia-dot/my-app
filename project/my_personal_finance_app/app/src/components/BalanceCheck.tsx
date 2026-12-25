@@ -12,7 +12,7 @@ import { Info, Sheet } from './ui';
 
 const B = L.balanceCheck;
 const signed = (n: number) => (n > 0 ? '+' : '−') + money(Math.abs(n));
-const hm = (ts?: number) => (ts ? new Date(ts).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '');
+export const hm = (ts?: number) => (ts ? new Date(ts).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '');
 
 export function StateTag({ accountId }: { accountId: string }) {
   const { data } = useStore();

@@ -7,6 +7,7 @@ import { cardScreenReachable, modulesOf } from '../domain/modules';
 import { refundLate, refundPending, refundsOpen } from '../domain/refund';
 import type { Account, PeriodKey, Transaction } from '../domain/types';
 import { AskList, StateTag } from '../components/BalanceCheck';
+import { LeftRow } from '../components/CardLeft';
 import { ForecastSheet } from '../components/Forecast';
 import { Icon } from '../components/icons';
 import { LineIcon } from '../components/LineIcon';
@@ -108,6 +109,7 @@ export function Money({ go, onEdit, onTransfer, onPay }: { go: (t: Tab) => void;
                   ) : (
                     <span />
                   )}
+                  {p.status !== 'running' && <LeftRow card={r.card} period={p.period} />}
                 </li>
               )),
             )}
