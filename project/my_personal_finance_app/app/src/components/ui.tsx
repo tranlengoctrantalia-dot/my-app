@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { parseMoney, periodLabel, plain } from '../domain/format';
 import { shiftPeriod } from '../domain/calc';
 import { Art, Icon, type IconName } from './icons';
@@ -105,7 +106,8 @@ export function Sheet({ title, onClose, children, info }: { title: string; onClo
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  return (
+  // Vẽ thẳng vào trang: thẻ có hiệu ứng (`transform`) giữ bảng `fixed` nằm kẹt bên trong nó.
+  return createPortal(
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <header className="sheet__head">
@@ -119,7 +121,8 @@ export function Sheet({ title, onClose, children, info }: { title: string; onClo
         </header>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

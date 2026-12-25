@@ -83,6 +83,8 @@ it('cuối kỳ: góp phải xác nhận ở bảng góp; giữ lại thì ẩn 
   const card = () => document.querySelector('[data-surplus-card]');
   expect(card()!.textContent).toMatch(/Cuối kỳ có thể dư/);
   fireEvent.click(document.querySelector('[data-surplus]')!);
+  // Bảng góp không được nằm trong thẻ: thẻ có hiệu ứng nên bảng sẽ bị nhốt trong khung.
+  expect(document.querySelector('[data-surplus-card] .sheet')).toBeNull();
   expect(data.goals![0].deposits).toEqual([]);
   expect((document.querySelector('.sheet input') as HTMLInputElement).value).toMatch(/\d/);
   fireEvent.click(document.querySelector('.sheet [aria-label="Đóng"]')!);
