@@ -2,9 +2,10 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useState, ty
 import { starterCategories, starterData } from './data/starter';
 import { mergeSamePeople, migratePeople, migratePresets } from './domain/split';
 import { dropCardMatch } from './domain/reconcile';
-import type { Account, AppData, Budget, Category, Goal, Installment, Recurring, Settings, Transaction } from './domain/types';
-import { adjustFor, balanceAnchor, installmentParts, pinOnCutoff, recurringDue } from './domain/calc';
-import { endOfDayTs, withImport } from './domain/match';
+import type { Account, AppData, BalanceMark, Budget, Category, Goal, Installment, Recurring, Settings, Transaction } from './domain/types';
+import { installmentParts, pinOnCutoff, recurringDue, todayISO } from './domain/calc';
+import { answerScope, confirmBalance, healLinks, linkReceipt, patchMark, quickUpdate, receiveInto, stopTracking, undoMark, undoReview, unlinkReceipt, type QuickUpdate } from './domain/marks';
+import { withImport } from './domain/match';
 import { findPreset, splitByRatio } from './domain/split';
 import { uid } from './domain/format';
 
@@ -36,6 +37,15 @@ type Action =
   /** Nhập số dư hiện tại của một nguồn (undefined = thôi theo dõi số dư). */
   /** `date`: số dư lấy từ sao kê, đúng vào cuối ngày đó (bỏ trống = hôm nay). */
   | { type: 'setBalance'; accountId: string; balance: number | undefined; date?: string }
+  /** Đối soát số dư (TASK-0023, `domain/marks`). */
+  | { type: 'undoMark'; accountId: string; id: string }
+  | { type: 'patchMark'; accountId: string; id: string; patch: Partial<Pick<BalanceMark, 'later' | 'closed' | 'causes'>> }
+  | { type: 'answerScope'; accountId: string; key: string; scope: 'in' | 'after' }
+  | { type: 'linkReceipt'; person: string; ts: number; incomeId: string }
+  | { type: 'unlinkReceipt'; incomeId: string }
+  | { type: 'receiveInto'; person: string; ts: number; to: string }
+  | ({ type: 'quickUpdate' } & QuickUpdate)
+  | { type: 'undoReview'; id: string }
   /** Lưu kết quả nhập sao kê một lượt: ví mới, khoản mới, khoản sửa (ghi tiền trả lại). */
   | { type: 'applyImport'; accounts: Account[]; add: Transaction[]; update: Transaction[]; seen?: Record<string, string[]> }
   | { type: 'replace'; data: AppData };
@@ -92,10 +102,13 @@ function postRecurring(s: AppData, today: string): AppData {
 
 function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
   switch (a.type) {
-    case 'upsertTx':
-      return { ...s, transactions: upsert(s.transactions, a.tx) };
+    case 'upsertTx': {
+      // Mở lại khoản Thu đã nối với một lần trả lại = bỏ nối (TASK-0023).
+      const base = s.transactions.some((t) => t.id === a.tx.id && t.linked) && !a.tx.linked ? unlinkReceipt(s, a.tx.id) : s;
+      return healLinks({ ...base, transactions: upsert(base.transactions, a.tx) });
+    }
     case 'deleteTx':
-      return { ...s, transactions: s.transactions.filter((t) => t.id !== a.id) };
+      return healLinks({ ...s, transactions: s.transactions.filter((t) => t.id !== a.id) });
     case 'addTxs':
       return { ...s, transactions: [...s.transactions, ...a.txs] };
     case 'applyImport':
@@ -111,13 +124,16 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
         ...(t.accountId === a.from ? dropCardMatch(t) : t),
         accountId: to(t.accountId)!,
         ...(t.toAccountId ? { toAccountId: to(t.toAccountId) } : {}),
+        // Ví nhận tiền trả lại (TASK-0023).
+        ...(t.splits ? { splits: t.splits.map((x) => (x.log?.some((e) => e.to === a.from) ? { ...x, log: x.log.map((e) => (e.to === a.from ? { ...e, to: a.to } : e)) } : x)) } : {}),
+        ...(t.linked ? { linked: { ...t.linked, was: t.linked.was.map((w) => (w.to === a.from ? { ...w, to: a.to } : w)) } } : {}),
         ...(t.mergeLog ? { mergeLog: t.mergeLog.map((m) => ({ ...m, dropped: move(m.dropped), prev: move(m.prev) })) } : {}),
       });
       return {
         ...s,
         accounts: s.accounts.filter((x) => x.id !== a.from),
         transactions: s.transactions
-          .map((t) => (t.accountId === a.from || t.toAccountId === a.from || t.mergeLog ? move(t) : t))
+          .map((t) => (t.accountId === a.from || t.toAccountId === a.from || t.mergeLog || t.splits || t.linked ? move(t) : t))
           // Chuyển giữa 2 nguồn giờ thành cùng 1 nguồn → bỏ.
           .filter((t) => !(t.kind === 'transfer' && t.accountId === t.toAccountId)),
         recurring: s.recurring?.map((r) => (r.accountId === a.from ? { ...r, accountId: a.to } : r)),
@@ -172,18 +188,25 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
     case 'postRecurring':
       return postRecurring(s, a.today);
     case 'setBalance':
-      return {
-        ...s,
-        accounts: s.accounts.map((acc) =>
-          acc.id === a.accountId
-            ? {
-                ...acc,
-                balanceAdjust: a.balance === undefined ? undefined : adjustFor(s, acc.id, a.balance, a.date),
-                balanceAt: a.balance === undefined ? undefined : a.date ? balanceAnchor(s, acc.id, a.balance, a.date, endOfDayTs(a.date)) : balanceAnchor(s, acc.id, a.balance),
-              }
-            : acc,
-        ),
-      };
+      return a.balance === undefined
+        ? stopTracking(s, a.accountId)
+        : confirmBalance(s, { accountId: a.accountId, balance: a.balance, date: a.date ?? todayISO(), ts: Date.now(), endOfDay: !!a.date });
+    case 'undoMark':
+      return undoMark(s, a.accountId, a.id);
+    case 'patchMark':
+      return patchMark(s, a.accountId, a.id, a.patch);
+    case 'answerScope':
+      return answerScope(s, a.accountId, a.key, a.scope);
+    case 'linkReceipt':
+      return linkReceipt(s, a);
+    case 'unlinkReceipt':
+      return unlinkReceipt(s, a.incomeId);
+    case 'receiveInto':
+      return receiveInto(s, a, a.to);
+    case 'quickUpdate':
+      return quickUpdate(s, a);
+    case 'undoReview':
+      return undoReview(s, a.id);
     case 'settings':
       // Thêm / đổi tên người trùng tên người đã có → gộp luôn.
       return mergeSamePeople({ ...s, settings: { ...s.settings, ...a.patch } });

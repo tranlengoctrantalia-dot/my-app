@@ -9,11 +9,12 @@ import type { Transaction } from './types';
  */
 export function keptFields(tx: Transaction | undefined, cancelled: boolean, amount: number, accountId: string): Partial<Transaction> {
   if (!tx) return {};
-  const { refund, refundOf, refundPeriod, refundStated, refundPastDue, refundRecheck, ref, postedDate, distinctFrom, mergeLog, hold, cancelReason, statementPeriod, reconciled } = tx;
+  const { refund, refundOf, refundPeriod, refundStated, refundPastDue, refundRecheck, ref, postedDate, distinctFrom, mergeLog, hold, cancelReason, linked, statementPeriod, reconciled } = tx;
   const same = tx.amount === amount && tx.accountId === accountId;
   const out: Partial<Transaction> = { refund, refundOf, ref, postedDate, distinctFrom, mergeLog, hold };
   if (tx.accountId === accountId) Object.assign(out, { refundPeriod, refundPastDue, refundRecheck, refundStated: same || !refundOf || !refundStated?.included ? refundStated : undefined });
   if (cancelled && cancelReason) out.cancelReason = cancelReason;
+  if (cancelled && same && linked) out.linked = linked;
   if (same) Object.assign(out, { statementPeriod, reconciled });
   else if (tx.accountId === accountId && !reconciled) out.statementPeriod = statementPeriod;
   for (const k of Object.keys(out) as (keyof Transaction)[]) if (out[k] === undefined) delete out[k];

@@ -5,6 +5,39 @@ export type PeriodKey = string;
 
 export type AccountKind = 'credit' | 'ewallet' | 'bank' | 'cash';
 
+/**
+ * Một lần xác nhận số dư. Bản cũ (v ≤ 3) không có `id`, `after`, `endOfDay`…: cùng ngày mốc thì so giờ ghi như trước.
+ * v4 (TASK-0023): cùng ngày mốc mà chưa rõ trước hay sau thì hỏi (`calc.txScope`).
+ */
+export interface BalanceMark {
+  id?: string;
+  /** Ngày hiệu lực. */
+  date: ISODate;
+  amount: number;
+  /** Đã phản ánh trong số này: id giao dịch, hoặc `người:giờ ghi` của một lần nhận tiền trả lại. */
+  seen: string[];
+  /** Cùng ngày nhưng xảy ra SAU lúc xác nhận (người dùng trả lời). */
+  after?: string[];
+  /** Phần đã trả lại CHƯA có ngày nhận (`TxSplit.log`) của từng khoản, lúc nhập số dư. */
+  paid?: Record<string, number>;
+  v?: number;
+  /** Giờ hiệu lực (ms). */
+  ts?: number;
+  /** Giờ nhập vào app (ms). */
+  enteredAt?: number;
+  /** Số cuối ngày trên sao kê: mọi khoản trong ngày đã phản ánh. */
+  endOfDay?: boolean;
+  /** Nguồn xác nhận. */
+  source?: 'user' | 'statement' | 'quick';
+  /** `balanceAdjust` ngay trước khi xác nhận, để hoàn tác. */
+  wasAdjust?: number;
+  /** Phần chênh: để sau / thôi không tìm nữa. */
+  later?: boolean;
+  closed?: boolean;
+  /** Nguyên nhân người dùng đã nhận ra. `amount` = phần app tính dư (+) / thiếu (−) vì nó. */
+  causes?: { key: string; amount: number }[];
+}
+
 export interface Account {
   id: string;
   name: string;
@@ -18,16 +51,9 @@ export interface Account {
    * Mốc số dư: ngày nhập + số dư thật lúc đó + id các khoản cùng ngày đã có lúc nhập.
    * Có mốc thì số dư = số lúc nhập + các khoản SAU mốc; khoản ghi lùi ngày (nhập sao kê, ghi bù) không trừ lần nữa.
    */
-  balanceAt?: {
-    date: ISODate;
-    amount: number;
-    seen: string[];
-    /** Phần đã trả lại CHƯA có ngày nhận (`TxSplit.log`) của từng khoản, lúc nhập số dư. */
-    paid?: Record<string, number>;
-    v?: number;
-    /** Giờ nhập số dư (ms): tiền trả lại ghi cùng ngày thì so giờ để biết trước hay sau mốc. */
-    ts?: number;
-  };
+  balanceAt?: BalanceMark;
+  /** Các mốc số dư trước mốc hiện tại (TASK-0023), cũ → mới. Dùng để xem lịch sử, tính phần chênh, hoàn tác. */
+  marks?: BalanceMark[];
   /** Lần đối chiếu số dư với sao kê gần nhất (lúc nhập sao kê có cột số dư). */
   checked?: { date: ISODate; bank: number; app: number; from?: ISODate; at: number };
   /** Thẻ tín dụng: số phải trả trên sao kê ngân hàng mà người dùng đã xác nhận, theo kỳ. Chưa có = "Chưa chốt". */
@@ -94,6 +120,8 @@ export interface PaidEntry {
   ts: number;
   /** "Để riêng trả thẻ": tiền này vào ví nhưng giữ để trả thẻ (id thẻ), không tính là tiền tiêu được. */
   forCard?: string;
+  /** Tiền về ví nào (TASK-0023). Bỏ trống = app đoán theo nguồn của khoản chi. */
+  to?: string;
 }
 
 /** Người hay chia tiền cùng: người yêu, bạn bè, gia đình, công ty… */
@@ -117,6 +145,11 @@ export interface Transaction {
   cancelled?: boolean;
   /** Đối soát (Đợt 3d.4): bỏ khỏi sổ vì ghi nhận nhầm (khác với đơn đã huỷ). Chỉ đi kèm `cancelled`. */
   cancelReason?: 'wrong';
+  /**
+   * Khoản Thu này chính là lần trả lại `person:ts` (TASK-0023): đi kèm `cancelled`, ví chỉ cộng một lần qua lần trả lại.
+   * `was` = ngày + ví nhận cũ của từng dòng, để bỏ nối.
+   */
+  linked?: { person: string; ts: number; was: { txId: string; date: ISODate; to?: string }[] };
   /** Đối soát (Đợt 3d.4): khoản dư trên sao kê, người dùng đang chờ xác minh (vẫn tính, chưa xử lý xong). */
   hold?: boolean;
   date: ISODate;
@@ -345,4 +378,24 @@ export interface AppData {
   budgets: Budget[];
   recurring?: Recurring[];
   goals?: Goal[];
+  /** Các lần Cập nhật nhanh (TASK-0023), mới nhất đầu tiên. */
+  reviews?: Review[];
+}
+
+/** Số thực tế người dùng nhập để so (mục tiêu, công nợ). Không sửa mục tiêu / nợ; `app` = số app tính lúc đó. */
+export interface FigureCheck {
+  kind: 'goal' | 'owed' | 'owe';
+  ref: string;
+  amount: number;
+  app: number;
+}
+
+/** Một lượt Cập nhật nhanh, đủ để hoàn tác. */
+export interface Review {
+  id: string;
+  date: ISODate;
+  ts: number;
+  marks: { accountId: string; markId: string }[];
+  cards: { accountId: string; period: PeriodKey; was: { confirmed?: number; outside?: number }; now: { confirmed?: number; outside?: number } }[];
+  checks: FigureCheck[];
 }

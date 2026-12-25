@@ -1,7 +1,7 @@
 import { personName, splitsOf, unloggedPaid } from './split';
 import { L } from '../labels';
 import { fold } from '../ai/redact';
-import type { Account, AppData, Budget, GoalDeposit, ISODate, Installment, PaidEntry, PeriodKey, Recurring, Settings, Transaction } from './types';
+import type { Account, AppData, BalanceMark, Budget, GoalDeposit, ISODate, Installment, PaidEntry, PeriodKey, Recurring, Settings, Transaction } from './types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const periodKey = (y: number, m: number): PeriodKey => `${y}-${pad(m)}`;
@@ -873,22 +873,49 @@ export interface Move {
   date: ISODate;
   label: string;
   amount: number;
+  /** Khoá để trả lời "đã nằm trong số dư chưa": id giao dịch, hoặc `người:giờ ghi` của lần nhận. */
+  key: string;
   txId?: string;
   /** Tiền người khác trả lại: thuộc lần nhận nào (cùng người + cùng giờ ghi = 1 lần chuyển). */
   receipt?: { person: string; ts: number };
+  /** Chuyển giữa hai nguồn của mình. */
+  transfer?: boolean;
+  /** Cùng ngày xác nhận số dư, chưa rõ trước hay sau: cần hỏi. */
+  ask?: boolean;
 }
 
-/**
- * Từng khoản tiền vào (+) / ra (−) của một nguồn tính tới hôm nay: thu, chi, hoàn tiền, chuyển tiền, người khác trả lại;
- * thẻ tín dụng còn trừ tiền trả góp của các kỳ đã chốt. Có mốc số dư thì chỉ lấy khoản sau mốc.
- */
-export function accountMoves(data: AppData, accountId: string, today = todayISO(), since?: Account['balanceAt']): Move[] {
+/** So với một mốc số dư: đã phản ánh (`in`), chưa (`out`), chưa rõ (`ask`). */
+export type Scope = 'in' | 'out' | 'ask';
+
+function scopeBy(mark: BalanceMark | undefined, date: ISODate, keys: string[]): Scope | undefined {
+  if (!mark || date > mark.date) return 'out';
+  if (date < mark.date) return 'in';
+  if (keys.some((k) => mark.seen.includes(k))) return 'in';
+  if (keys.some((k) => mark.after?.includes(k))) return 'out';
+  return mark.endOfDay ? 'in' : undefined;
+}
+
+export function txScope(t: Transaction, mark: BalanceMark | undefined): Scope {
+  // Khoản đã gộp trùng: bản bị gộp nằm trong mốc thì bản giữ lại cũng vậy.
+  const keys = [t.id, ...(t.mergeLog ?? []).map((m) => m.dropped.id)];
+  return scopeBy(mark, t.date, keys) ?? ((mark!.v ?? 1) >= 4 ? 'ask' : 'out');
+}
+
+export const receiptKey = (person: string, ts: number) => `${person}:${ts}`;
+
+/** Lần nhận tiền trả lại: xét theo ngày NHẬN, không theo giờ ghi (TASK-0023). */
+export function entryScope(person: string, e: PaidEntry, mark: BalanceMark | undefined): Scope {
+  // Mốc nhập trước khi app ghi giờ trả: mọi lần trả có giờ đều ghi sau, giữ cách tính cũ.
+  if (mark && !mark.ts) return 'out';
+  const s = scopeBy(mark, e.date, [receiptKey(person, e.ts)]);
+  if (s) return s;
+  if (e.ts <= mark!.ts!) return 'in';
+  return (mark!.v ?? 1) >= 4 ? 'ask' : 'out';
+}
+
+/** Mọi khoản chưa chắc đã phản ánh trong mốc `since`, gồm cả khoản cần hỏi (`ask`). */
+export function pendingMoves(data: AppData, accountId: string, today = todayISO(), since?: BalanceMark): Move[] {
   const out: Move[] = [];
-  const seen = new Set(since?.seen);
-  // Có mốc: chỉ tính khoản sau mốc (cùng ngày mốc thì chỉ khoản ghi sau lúc nhập số dư).
-  const after = (t: Transaction) => !since || t.date > since.date || (t.date === since.date && !seen.has(t.id));
-  // Lần trả có ghi giờ: sau mốc thì cộng. Mốc không có giờ là mốc nhập trước khi app ghi giờ trả → mọi lần trả có giờ đều sau mốc.
-  const afterMark = (e: PaidEntry) => !since?.ts || e.ts > since.ts;
   const isSplit = (t: Transaction) => !isTransfer(t) && !isIncome(t);
   const unlogged = (t: Transaction) => (isSplit(t) ? sum(splitsOf(t).map(unloggedPaid)) : 0);
   const sign = (t: Transaction) => (t.kind === 'borrow' ? -1 : 1);
@@ -896,37 +923,64 @@ export function accountMoves(data: AppData, accountId: string, today = todayISO(
     if (t.date > today) continue;
     const backHere = repayAccount(data, t) === accountId;
     // Người khác trả lại có ghi ngày nhận: cộng đúng ngày nhận, không phụ thuộc ngày của khoản chi.
-    if (backHere && isSplit(t))
-      for (const x of splitsOf(t))
-        for (const e of x.log ?? [])
-          if (e.date <= today && afterMark(e) && e.amount + (e.extra ?? 0))
-            out.push({
-              date: e.date,
-              label: `${personName(data.settings, x.person)} ${L.wallet.paidBack} · ${t.merchant}`,
-              amount: sign(t) * (e.amount + (e.extra ?? 0)),
-              txId: t.id,
-              receipt: { person: x.person, ts: e.ts },
-            });
-    if (!after(t)) {
+    if (isSplit(t))
+      for (const x of splitsOf(t)) {
+        // Phần đã cộng vào ví từ log, để dòng sửa bớt chỉ trừ lại đúng phần đó (phần đã nằm trong mốc thì không trừ).
+        let counted = 0;
+        const asks: Move[] = [];
+        for (const e of x.log ?? []) {
+          if (e.date > today) continue;
+          const here = e.to && data.accounts.some((a) => a.id === e.to) ? e.to === accountId : backHere;
+          if (!here) continue;
+          let v = e.amount + (e.extra ?? 0);
+          let scope = entryScope(x.person, e, since);
+          if (v < 0 && since?.ts) {
+            for (const a of [...asks].reverse()) {
+              const cut = Math.min(Math.abs(a.amount), -v);
+              a.amount -= Math.sign(a.amount) * cut;
+              v += cut;
+            }
+            v = -Math.min(-v, counted);
+            scope = 'out';
+          }
+          if (!v || scope === 'in') continue;
+          const row: Move = {
+            date: e.date,
+            label: `${personName(data.settings, x.person)} ${L.wallet.paidBack} · ${t.merchant}`,
+            amount: sign(t) * v,
+            key: receiptKey(x.person, e.ts),
+            txId: t.id,
+            receipt: { person: x.person, ts: e.ts },
+            ...(scope === 'ask' ? { ask: true } : {}),
+          };
+          if (scope === 'ask') asks.push(row);
+          else counted += v;
+          out.push(row);
+        }
+      }
+    const scope = txScope(t, since);
+    if (scope === 'in') {
       // Khoản trước mốc, phần trả lại chưa rõ ngày (bản cũ): chỉ tính phần tăng thêm SAU lúc nhập số dư.
       // Mốc nhập bằng bản cũ (chưa lưu `paid`) thì bỏ qua, kẻo cộng lại cả tiền đã trả từ trước;
       // mốc bản 1 chỉ lưu `paid` của khoản thuộc chính nguồn này.
       const tracked = since?.paid && ((since.v ?? 1) >= 2 ? backHere : backHere && t.accountId === accountId);
       if (tracked && isSplit(t)) {
         const delta = unlogged(t) - (since!.paid![t.id] ?? 0);
-        if (delta) out.push({ date: t.date, label: `${t.merchant} · ${L.wallet.paidBackLater}`, amount: sign(t) * delta, txId: t.id });
+        if (delta) out.push({ date: t.date, label: `${t.merchant} · ${L.wallet.paidBackLater}`, amount: sign(t) * delta, key: `more:${t.id}`, txId: t.id });
       }
       continue;
     }
+    const ask = scope === 'ask' ? { ask: true } : {};
     if (isTransfer(t)) {
-      if (t.accountId === accountId) out.push({ date: t.date, label: t.merchant, amount: -t.amount, txId: t.id });
-      if (t.toAccountId === accountId) out.push({ date: t.date, label: t.merchant, amount: t.amount, txId: t.id });
+      const row = { date: t.date, label: t.merchant, key: t.id, txId: t.id, transfer: true, ...ask };
+      if (t.accountId === accountId) out.push({ ...row, amount: -t.amount });
+      if (t.toAccountId === accountId) out.push({ ...row, amount: t.amount });
       continue;
     }
     // Đi vay: tiền vào, trả lại thì tiền ra. Cho vay / chia tiền: người khác trả lại thì tiền về `repayAccount`.
     // Khoản đã chuyển trả góp: thẻ bị trừ theo từng kỳ góp (phía dưới), không trừ cả cục.
     if (t.accountId === accountId && !t.installmentId)
-      out.push({ date: t.date, label: t.merchant, amount: t.kind === 'borrow' || isIncome(t) ? t.amount : -t.amount, txId: t.id });
+      out.push({ date: t.date, label: t.merchant, amount: t.kind === 'borrow' || isIncome(t) ? t.amount : -t.amount, key: t.id, txId: t.id, ...ask });
     // Phần trả lại chưa rõ ngày (bản cũ): tính vào ngày của khoản chi như trước.
     if (backHere)
       for (const x of splitsOf(t)) {
@@ -936,7 +990,9 @@ export function accountMoves(data: AppData, accountId: string, today = todayISO(
             date: t.date,
             label: `${personName(data.settings, x.person)} ${L.wallet.paidBack} · ${t.merchant}`,
             amount: sign(t) * u,
+            key: t.id,
             txId: t.id,
+            ...ask,
           });
       }
   }
@@ -947,12 +1003,25 @@ export function accountMoves(data: AppData, accountId: string, today = todayISO(
       const cs = cardSettings(data, accountId);
       for (let n = 0; n < 600 && periodInfo(p, cs).end <= today; n++, p = shiftPeriod(p, 1)) {
         const end = periodInfo(p, cs).end;
-        if (!since || end > since.date) out.push({ date: end, label: i.name, amount: -installmentAmount(i, p) });
+        if (!since || end > since.date) out.push({ date: end, label: i.name, amount: -installmentAmount(i, p), key: `inst:${i.id}:${p}` });
       }
     }
   }
-  return out.sort((a, b) => a.date.localeCompare(b.date));
+  return out.filter((m) => m.amount).sort((a, b) => a.date.localeCompare(b.date));
 }
+
+/**
+ * Khoản được tính vào số dư. Khoản chưa rõ đã nằm trong số dư hay chưa: tiền vào KHÔNG cộng, tiền ra vẫn trừ
+ * (không báo dư hơn thật); chuyển nội bộ tính cả hai đầu để tổng tiền không đổi.
+ */
+export const isCounted = (m: Move) => !m.ask || m.amount < 0 || !!m.transfer;
+
+/**
+ * Từng khoản tiền vào (+) / ra (−) của một nguồn tính tới hôm nay: thu, chi, hoàn tiền, chuyển tiền, người khác trả lại;
+ * thẻ tín dụng còn trừ tiền trả góp của các kỳ đã chốt. Có mốc số dư thì chỉ lấy khoản chưa phản ánh trong mốc.
+ */
+export const accountMoves = (data: AppData, accountId: string, today = todayISO(), since?: BalanceMark): Move[] =>
+  pendingMoves(data, accountId, today, since).filter(isCounted);
 
 export function accountFlow(data: AppData, accountId: string, today = todayISO(), since?: Account['balanceAt']): number {
   return sum(accountMoves(data, accountId, today, since).map((m) => m.amount));
