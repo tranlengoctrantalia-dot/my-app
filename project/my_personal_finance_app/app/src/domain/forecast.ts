@@ -15,6 +15,7 @@ import { cardSettings, installmentAmount, monthOf, monthRange, periodInfo, perio
 import { owedIncoming } from './advice';
 import { refundBacks } from './refund';
 import { capCardRefunds, cashflow, fixedDueDay, refundFlows, type CashflowOptions, type Flow } from './cashflow';
+import { planFlows } from './goalBook';
 import { isSaveCategory } from './reserve';
 import { budgetOf } from './coach';
 import type { AppData, Installment, ISODate, PeriodKey } from './types';
@@ -92,7 +93,7 @@ export interface ForecastOptions extends CashflowOptions {
 }
 
 export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: ForecastOptions = {}): Forecast {
-  const sp = cashflow(data, today, { held: opt.held, cashDelta: opt.cashDelta });
+  const sp = cashflow(data, today, { held: opt.held, cashDelta: opt.cashDelta, noPlans: opt.noPlans });
   const month = monthOf(today);
   const cat = new Map(data.categories.map((c) => [c.id, c]));
   // Hoàn về thẻ: lấy lại số đủ rồi giới hạn sau khi có thêm các kỳ trả góp sau này.
@@ -123,6 +124,10 @@ export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: F
           categoryId: c.id,
         });
       }
+    }
+    if (!opt.noPlans) {
+      const save = sum(flows.filter((f) => f.month === m && f.kind === 'saving').map((f) => f.amount));
+      for (const p of planFlows(data, today, m, save)) flows.push({ date: p.date, kind: 'saving', label: p.name, amount: p.amount, out: true, month: m, expected: true, goalId: p.goalId });
     }
     const flex = sum(lines.filter((x) => cat.get(x.categoryId)?.kind === 'spend').map((x) => x.limit));
     if (flex > 0) flows.push({ date: monthRange(m).end, kind: 'flex', label: '', amount: flex, out: true, month: m, expected: true });

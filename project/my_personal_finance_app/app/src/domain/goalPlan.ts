@@ -1,5 +1,5 @@
 /**
- * TASK-0022 22A: lịch góp mục tiêu và ngày đạt (chỉ tính toán, chưa nối giao diện, không ghi dữ liệu).
+ * TASK-0022 22A, TASK-0024: lịch góp mục tiêu và ngày đạt (chỉ tính toán, không ghi dữ liệu).
  * - Không có lịch góp thì không đoán từ hạn mục tiêu: trả `undefined`, màn hình ghi "Chưa đủ dữ liệu".
  * - Lấy bớt tiền góp: chỉ đúng một kỳ, không tự góp bù kỳ sau, người dùng chọn mục tiêu nào.
  */
@@ -20,6 +20,10 @@ export interface GoalState {
   /** Đã góp trong tháng này: trừ vào kỳ góp tháng này. */
   doneThisMonth?: number;
   plan?: GoalPlan;
+  /** Góp thêm dự kiến, một lần. */
+  extras?: { date: ISODate; amount: number }[];
+  /** Kỳ góp đã đồng ý góp ít đi. */
+  less?: Record<ISODate, number>;
 }
 
 export interface Contribution {
@@ -27,6 +31,8 @@ export interface Contribution {
   amount: number;
   /** Tổng trong mục tiêu sau lần góp này. */
   total: number;
+  /** Góp thêm một lần, không phải kỳ góp trong lịch. */
+  extra?: true;
 }
 
 const dayIn = (month: PeriodKey, day: number): ISODate => {
@@ -39,20 +45,31 @@ const MAX_MONTHS = 1200;
 
 /** Các lần góp từ hôm nay tới khi đủ số đích. `less` = số góp ít đi theo ngày. Kỳ đã qua ngày góp mà chưa góp thì không tự bù. */
 export function contributions(g: GoalState, today: ISODate, less: Record<ISODate, number> = {}): Contribution[] {
-  const { plan } = g;
-  if (!plan || !(plan.amount > 0) || g.saved >= g.target) return [];
+  const plan = g.plan && g.plan.amount > 0 ? g.plan : undefined;
+  if (g.saved >= g.target) return [];
   const out: Contribution[] = [];
-  const first = monthOf(plan.from > today ? plan.from : today);
   let total = g.saved;
-  for (let i = 0, m = first; i < MAX_MONTHS && total < g.target; i++, m = shiftPeriod(m, 1)) {
+  const put = (date: ISODate, planned: number, extra?: true) => {
+    const amount = Math.min(Math.max(0, planned), g.target - total);
+    if (amount <= 0) return;
+    total += amount;
+    out.push({ date, amount, total, ...(extra ? { extra } : {}) });
+  };
+  const extras = (g.extras ?? []).filter((x) => x.date >= today && x.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
+  const extraUntil = (date?: ISODate) => {
+    while (extras.length && (!date || extras[0].date < date)) {
+      const x = extras.shift()!;
+      put(x.date, x.amount, true);
+    }
+  };
+  const first = plan ? monthOf(plan.from > today ? plan.from : today) : '';
+  for (let i = 0, m = first; plan && i < MAX_MONTHS && total < g.target; i++, m = shiftPeriod(m, 1)) {
     const date = dayIn(m, plan.day);
     if (date < today || date < plan.from) continue;
-    const planned = plan.amount - (m === monthOf(today) ? Math.max(0, g.doneThisMonth ?? 0) : 0) - (less[date] ?? 0);
-    const amount = Math.min(Math.max(0, planned), g.target - total);
-    if (amount <= 0) continue;
-    total += amount;
-    out.push({ date, amount, total });
+    extraUntil(date);
+    put(date, plan.amount - (m === monthOf(today) ? Math.max(0, g.doneThisMonth ?? 0) : 0) - (g.less?.[date] ?? 0) - (less[date] ?? 0));
   }
+  extraUntil();
   return out;
 }
 
@@ -75,12 +92,12 @@ export type DelayResult =
  */
 export function delayFor(g: GoalState, today: ISODate, need: number, shortOn: ISODate): DelayResult {
   if (!g.plan || !(g.plan.amount > 0)) return { ok: false, reason: 'noPlan', max: 0 };
-  const turn = contributions(g, today).filter((c) => c.date <= shortOn).at(-1);
+  const turn = contributions(g, today).filter((c) => !c.extra && c.date <= shortOn).at(-1);
   if (!turn) return { ok: false, reason: 'noTurn', max: 0 };
   if (need > turn.amount) return { ok: false, reason: 'tooSmall', max: turn.amount };
   const cut = Math.max(0, need);
   // Kỳ cuối có thể góp ít hơn mức tháng: quy số bớt về mức theo lịch để tính lại đúng.
-  const full = g.plan.amount - (monthOf(turn.date) === monthOf(today) ? Math.max(0, g.doneThisMonth ?? 0) : 0);
+  const full = g.plan.amount - (monthOf(turn.date) === monthOf(today) ? Math.max(0, g.doneThisMonth ?? 0) : 0) - (g.less?.[turn.date] ?? 0);
   const less = cut > 0 ? { [turn.date]: full - turn.amount + cut } : {};
   return { ok: true, date: turn.date, before: turn.amount, after: turn.amount - cut, reachBefore: reachDate(g, today), reachAfter: reachDate(g, today, less) };
 }

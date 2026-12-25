@@ -29,6 +29,7 @@ type Action =
   | { type: 'upsertRecurring'; item: Recurring }
   | { type: 'deleteRecurring'; id: string }
   | { type: 'upsertGoal'; goal: Goal }
+  | { type: 'orderGoals'; goals: Goal[] }
   /** Nhập lịch sử từ app khác: thêm danh mục, nguồn tiền mới và các khoản. */
   | { type: 'importPlan'; categories: Category[]; accounts: Account[]; txs: Transaction[] }
   | { type: 'deleteGoal'; id: string }
@@ -183,6 +184,8 @@ function apply(s: AppData, a: Exclude<Action, { type: 'replace' }>): AppData {
       };
     case 'upsertGoal':
       return { ...s, goals: upsert(s.goals ?? [], a.goal) };
+    case 'orderGoals':
+      return a.goals === s.goals ? s : { ...s, goals: a.goals };
     case 'deleteGoal':
       return { ...s, goals: (s.goals ?? []).filter((g) => g.id !== a.id) };
     case 'postRecurring':

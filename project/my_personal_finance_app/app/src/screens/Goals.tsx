@@ -3,11 +3,14 @@ import { useState } from 'react';
 import { isTouch } from '../viewport';
 import { todayISO } from '../domain/calc';
 import { dm, money, uid } from '../domain/format';
+import { moveGoal, sortGoals } from '../domain/goalBook';
+import { fitGoals } from '../domain/goalFit';
 import { goalStatus } from '../domain/goals';
 import { goalPlaces, heldForGoals, linkChoices, NEEDS_CHECK } from '../domain/goalMoney';
 import type { AppData, Goal, GoalDeposit } from '../domain/types';
 import { useStore } from '../store';
 import { Card, Empty, MoneyInput, Progress, Sheet, Info } from '../components/ui';
+import { FitLine, GoalPlanSheet } from '../components/GoalPlanSheet';
 import { Icon } from '../components/icons';
 import { NewTip } from '../components/WhatsNew';
 import { L } from '../labels';
@@ -20,9 +23,12 @@ export function Goals() {
   const { data } = useStore();
   const [edit, setEdit] = useState<Goal | 'new' | null>(null);
   const [move, setMove] = useState<{ goal: Goal; sign: 1 | -1 } | null>(null);
-  const goals = data.goals ?? [];
+  const [planning, setPlanning] = useState<string | null>(null);
+  const goals = sortGoals(data.goals ?? []);
   const today = todayISO();
   const held = heldForGoals(data, today);
+  const fits = fitGoals(data, today);
+  const planGoal = goals.find((g) => g.id === planning);
 
   return (
     <div className="stack">
@@ -45,7 +51,10 @@ export function Goals() {
                 <Icon name={g.icon ?? 'flag'} size={22} />
               </span>
               <span className="goal__name">
-                <b>{g.name}</b>
+                <b>
+                  {g.pinned && <Icon name="star" size={16} className="goal__pin" />}
+                  {g.name}
+                </b>
                 <small>
                   {st.done
                     ? G.done
@@ -59,6 +68,12 @@ export function Goals() {
               <span className="goal__pct">{Math.round(st.pct * 100)}%</span>
             </button>
             <Progress value={st.saved} max={g.target} />
+            {!st.done && (
+              <button type="button" className="goal__plan" data-goal-plan onClick={() => setPlanning(g.id)}>
+                <FitLine data={data} goal={g} fit={fits[g.id]} />
+                <span className="link">{g.plan || g.extras?.length ? G.planEdit : G.planSet}</span>
+              </button>
+            )}
             {held.states[g.id]?.some((x) => NEEDS_CHECK.includes(x)) && held.byGoal[g.id].low !== held.byGoal[g.id].high && (
               <button type="button" className="link" data-goal-verify onClick={() => setEdit(g)}>
                 <span className="tag tag--warn">{held.states[g.id].some((x) => x === 'broken' || x === 'gone') ? L.refund.tagCheck : held.states[g.id].some((x) => x === 'unsure' || x === 'guess') ? G.state.unsure : G.state.opening}</span> {G.verify}
@@ -85,6 +100,8 @@ export function Goals() {
       <button className="btn btn--block add-btn" onClick={() => setEdit('new')}>
         <Icon name="plus" size={20} /> {G.add}
       </button>
+      {goals.some((g) => !goalStatus(g, today).done) && <NewTip id="goalPlan" target="[data-goal-plan]" />}
+      {planGoal && <GoalPlanSheet goal={planGoal} onClose={() => setPlanning(null)} />}
       {edit && <GoalForm goal={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} />}
       {move && <DepositForm goal={move.goal} sign={move.sign} onClose={() => setMove(null)} />}
     </div>
@@ -137,6 +154,10 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
   const [startAt, setStartAt] = useState<GoalDeposit>({ date: todayISO(), amount: 0 });
   const [deps, setDeps] = useState(goal?.deposits ?? []);
   const valid = name.trim() && target > 0;
+  const act = (a: Parameters<typeof dispatch>[0]) => {
+    dispatch(a);
+    onClose();
+  };
   // Tính trên bản đang sửa để nhãn đổi ngay khi chọn nơi giữ.
   const draft: AppData = goal ? { ...data, goals: (data.goals ?? []).map((g) => (g.id === goal.id ? { ...g, deposits: deps } : g)) } : data;
   const held = heldForGoals(draft, todayISO());
@@ -224,6 +245,22 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
             ))}
           </div>
         </div>
+        {goal && (
+          <div className="field">
+            <span>{G.order}</span>
+            <div className="goal-order">
+              <button type="button" className="chip" aria-pressed={!!goal.pinned} onClick={() => act({ type: 'upsertGoal', goal: { ...goal, pinned: goal.pinned ? undefined : true } })}>
+                <Icon name="star" size={16} /> {goal.pinned ? G.unpin : G.pin}
+              </button>
+              <button type="button" className="chip" onClick={() => act({ type: 'orderGoals', goals: moveGoal(data.goals ?? [], goal.id, -1) })}>
+                {G.up}
+              </button>
+              <button type="button" className="chip" onClick={() => act({ type: 'orderGoals', goals: moveGoal(data.goals ?? [], goal.id, 1) })}>
+                {G.down}
+              </button>
+            </div>
+          </div>
+        )}
         <button className="btn btn--primary btn--block" type="submit" disabled={!valid}>
           {G.save}
         </button>

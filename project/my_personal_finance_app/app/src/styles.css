@@ -5650,3 +5650,15 @@ body:has(.pick-bar) .bot {
 .ledger-top, .review { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .review > span { display: grid; gap: 2px; min-width: 0; }
 .review small { font-size: 12px; }
+
+/* ================= Lịch góp mục tiêu (TASK-0024) ================= */
+.goal__plan { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.goal__plan .link { flex: none; }
+.goal__pin { vertical-align: -2px; margin-right: 4px; color: var(--accent-text); }
+.fit { display: grid; gap: 2px; min-width: 0; }
+.fit small { font-size: 13px; }
+.fit__warn { color: var(--warn); font-size: 13px; }
+.fit-box { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: var(--surface-2); }
+.goal-order { display: flex; flex-wrap: wrap; gap: 8px; }
+.goal-order .chip { min-height: 44px; }
+

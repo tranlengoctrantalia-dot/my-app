@@ -1,5 +1,5 @@
 /**
- * TASK-0022 22A: mua khoản này thì mục tiêu nào bị ảnh hưởng (chỉ tính toán, chưa nối giao diện, không ghi dữ liệu).
+ * TASK-0022 22A: mua khoản này thì mục tiêu nào bị ảnh hưởng (chỉ mô phỏng, không ghi dữ liệu).
  * Chạy dự báo hai lần cùng đầu vào, trước và sau khi mua, có thêm lịch góp. Thiếu khoản bắt buộc / nguồn trả thì theo `canBuy`,
  * không đem mục tiêu ra bù. Không tự chọn mục tiêu nào phải nhường.
  */
@@ -13,6 +13,8 @@ export interface PlannedGoal {
   id: string;
   state: GoalState;
   link?: BudgetLink;
+  /** Người dùng cho phép nhường một kỳ góp. `false` = khoá, không đề xuất. Bỏ trống: nơi gọi tự lọc. */
+  flexible?: boolean;
 }
 
 export interface GoalImpact {
@@ -29,20 +31,20 @@ export interface GoalImpact {
   /** Ngày bắt đầu thiếu. */
   shortOn?: ISODate;
   /** Từng mục tiêu nếu người dùng chọn dời đúng mục tiêu đó, và ngày đạt khi giữ nguyên. */
-  goals: { id: string; reach?: ISODate; delay?: DelayResult }[];
+  goals: { id: string; reach?: ISODate; delay?: DelayResult; locked?: boolean }[];
   /** Mục tiêu cần chọn "trong ngân sách Để dành" hay "khoản riêng". */
   ask: string[];
 }
 
-interface Run {
+export interface Run {
   /** Số dư cuối ngày thấp nhất. */
   low: number;
   shortOn?: ISODate;
 }
 
 /** Số dư chạy theo ngày, có thêm lịch góp. Khoản góp trong ngân sách thay cho phần Để dành cùng tháng, không cộng trùng. */
-function run(data: AppData, today: ISODate, until: string, goals: PlannedGoal[], unknownAs: BudgetLink): Run {
-  const fc = forecast(data, today, until);
+export function run(data: AppData, today: ISODate, until: string, goals: PlannedGoal[], unknownAs: BudgetLink): Run {
+  const fc = forecast(data, today, until, { noPlans: true });
   const saving = new Map<string, number>();
   for (const f of fc.flows) if (f.kind === 'saving') saving.set(f.month, (saving.get(f.month) ?? 0) + f.amount);
   const flows: Pick<ForecastFlow, 'date' | 'amount' | 'out'>[] = fc.flows.filter((f) => f.kind !== 'saving');
@@ -98,7 +100,7 @@ export function goalImpact(data: AppData, today: ISODate, x: BuyInput, goals: Pl
     left: after.low,
     gap: { had, added: Math.max(0, need - had) },
     shortOn: after.shortOn,
-    goals: goals.map((g) => ({ id: g.id, reach: reachDate(g.state, today), delay: delayFor(g.state, today, need, after.shortOn!) })),
+    goals: goals.map((g) => ({ id: g.id, reach: reachDate(g.state, today), ...(g.flexible === false ? { locked: true } : { delay: delayFor(g.state, today, need, after.shortOn!) }) })),
     ask: [],
   };
 }

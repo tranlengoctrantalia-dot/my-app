@@ -342,6 +342,19 @@ export interface Goal {
   deadline?: ISODate;
   /** Các lần bỏ tiền vào (số âm = rút ra). `opening` = tiền có từ trước: không tính vào tháng nào. */
   deposits: GoalDeposit[];
+  /** Lịch góp mỗi tháng (TASK-0024). `onSalary` = góp đúng ngày lương, bỏ qua `day`. Bỏ trống = chưa có lịch: không đoán ngày đạt. */
+  plan?: { amount: number; day: number; from: ISODate; onSalary?: boolean };
+  /** Góp thêm dự kiến, một lần (thưởng, tiền dư…). Chưa góp thật. */
+  extras?: { date: ISODate; amount: number }[];
+  /** Kỳ góp người dùng đã đồng ý góp ít đi: ngày → số bớt. Không tự góp bù. */
+  less?: Record<ISODate, number>;
+  /** Lịch góp nằm trong ngân sách Để dành hay là khoản riêng. Bỏ trống = chưa chọn. */
+  link?: 'inBudget' | 'separate';
+  /** Có thể nhường một kỳ góp khi cần. Bỏ trống = khoá, app không đề xuất động tới. */
+  flexible?: boolean;
+  pinned?: boolean;
+  /** Thứ tự ưu tiên, nhỏ trước. */
+  rank?: number;
 }
 
 export interface GoalDeposit {
