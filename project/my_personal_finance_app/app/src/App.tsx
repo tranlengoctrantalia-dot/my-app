@@ -1,7 +1,10 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { aiReady } from './ai/key';
 import { isLoan, nextDuePeriod, monthOf, todayISO } from './domain/calc';
+import { settledAsks } from './domain/monthly';
+import { cardReserves } from './domain/reserve';
 import type { Transaction } from './domain/types';
+import { SettledSheet } from './components/Asks';
 import { downloadBackup, useStore } from './store';
 import { TxForm, type SavedInfo } from './components/TxForm';
 import { CanBuySheet, type BuyFill } from './components/CanBuy';
@@ -141,6 +144,9 @@ function Main() {
   const [loan, setLoan] = useState<Transaction | null>(null);
   const [newLoan, setNewLoan] = useState(false);
   const [payCard, setPayCard] = useState<{ amount: number; cardId: string; period: string } | null>(null);
+  // Vừa ghi trả thẻ mà app vẫn tính còn nợ: hỏi ngay ngân hàng báo hết nợ chưa (chỉ hỏi cho lần trả vừa ghi).
+  const [paidAsk, setPaidAsk] = useState<{ cardId: string; before: Set<string> } | null>(null);
+  const settledAsk = paidAsk ? settledAsks(data, cardReserves(data, todayISO())).find((a) => a.card.id === paidAsk.cardId && !paidAsk.before.has(a.payId)) : undefined;
   const [incomeFill, setIncomeFill] = useState<{ amount: number; merchant: string; categoryId?: string } | null>(null);
   const [buying, setBuying] = useState(false);
   const [buyFill, setBuyFill] = useState<BuyFill | null>(null);
@@ -416,9 +422,13 @@ function Main() {
         <TxForm
           initialKind="transfer"
           fill={{ amount: payCard.amount, merchant: L.txForm.cardPayName, toAccountId: payCard.cardId, source: `cardpay:${payCard.period}` }}
-          onClose={() => setPayCard(null)}
+          onClose={() => {
+            setPaidAsk({ cardId: payCard.cardId, before: new Set(data.transactions.map((x) => x.id)) });
+            setPayCard(null);
+          }}
         />
       )}
+      {settledAsk && <SettledSheet ask={settledAsk} onClose={() => setPaidAsk(null)} />}
       {importing && (
         <Suspense fallback={null}>
           <ImportSheet

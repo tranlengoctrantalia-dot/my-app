@@ -317,6 +317,10 @@ export interface Settings {
   reminders?: Reminders;
   /** Ngày người khác hẹn trả lại tiền cho mình (id người → ngày). */
   promises?: Record<string, ISODate>;
+  /** Khoản cố định không đóng (hoặc đã đóng xong) trong tháng: thôi chừa phần còn lại. */
+  fixedSkip?: Record<PeriodKey, string[]>;
+  /** Đã trả lời "Còn nợ" sau lần trả thẻ ('<thẻ>:<kỳ>:<id lần trả>'): không hỏi lại. */
+  stillOwed?: string[];
   /** Xác nhận lương theo tháng (YYYY-MM): chưa về (+ ngày dự kiến) / đã nằm trong số dư / không có, lương thực tế. */
   salaryCheck?: Record<PeriodKey, { status?: 'pending' | 'inBalance' | 'none'; date?: ISODate; actual?: number }>;
   /**

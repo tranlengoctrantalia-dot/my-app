@@ -499,7 +499,7 @@ export function spentTxs(data: AppData, period: PeriodKey, categoryId: string): 
 }
 
 /** Danh mục tiết kiệm (cố định): bỏ tiền vào Mục tiêu cũng là đã đóng tiết kiệm. */
-const isSavingCategory = (c: { id: string; name: string; kind: string }) => c.kind === 'fixed' && (c.id === 'saving' || /tiet kiem|de danh/.test(fold(c.name)));
+export const isSavingCategory = (c: { id: string; name: string; kind: string }) => c.kind === 'fixed' && (c.id === 'saving' || /tiet kiem|de danh/.test(fold(c.name)));
 
 /** Số tiền giao dịch này lấy ra khỏi các ví app đang cộng (khoản chi bằng thẻ cũng tính: nợ thẻ đã được chừa). */
 export function txOut(data: AppData, t: Transaction): number {

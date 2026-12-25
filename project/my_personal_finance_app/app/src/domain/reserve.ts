@@ -198,7 +198,10 @@ export function saveGoal(data: AppData, month: PeriodKey) {
   const lines: SaveLine[] = cats
     .map((c) => {
       const row = r.rows.find((x) => x.categoryId === c.id);
-      return { categoryId: c.id, target: row?.limit ?? 0, done: Math.max(0, row?.spent ?? r.unbudgeted.find((x) => x.categoryId === c.id)?.spent ?? 0) };
+      const done = Math.max(0, row?.spent ?? r.unbudgeted.find((x) => x.categoryId === c.id)?.spent ?? 0);
+      // Người dùng báo tháng này không đóng (nữa): chỉ tính phần đã đóng.
+      const limit = row?.limit ?? 0;
+      return { categoryId: c.id, target: data.settings.fixedSkip?.[month]?.includes(c.id) ? Math.min(limit, done) : limit, done };
     })
     .filter((l) => l.target > 0 || l.done > 0);
   const target = sum(lines.map((l) => l.target));

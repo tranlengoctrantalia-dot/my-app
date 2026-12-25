@@ -212,7 +212,7 @@ export function cashflow(data: AppData, today: ISODate, opt: CashflowOptions = {
   };
 
   const flows: Flow[] = [];
-  const fixedRows = r.rows.filter((x) => cat.get(x.categoryId)?.kind === 'fixed' && !saveIds.has(x.categoryId) && x.remaining > 0);
+  const fixedRows = r.rows.filter((x) => cat.get(x.categoryId)?.kind === 'fixed' && !saveIds.has(x.categoryId) && x.remaining > 0 && !data.settings.fixedSkip?.[month]?.includes(x.categoryId));
   for (const x of fixedRows)
     flows.push({ date: when(x.categoryId), kind: 'fixed', label: cat.get(x.categoryId)?.name ?? '', amount: x.remaining, out: true, categoryId: x.categoryId, assumed: !fixedDueDay(data, x.categoryId) || undefined });
   const fixed = sum(fixedRows.map((x) => x.remaining));

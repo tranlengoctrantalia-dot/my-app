@@ -9,6 +9,7 @@ import { heldForGoals } from './goalMoney';
 import { refundBacks, refundChecks, refundPending, type BackStatus } from './refund';
 import type { Cashflow, Flow, Shortage } from './cashflow';
 import { forecast } from './forecast';
+import { fixedAsks, settledAsks, type FixedAsk, type SettledAsk } from './monthly';
 import type { CardReserve } from './reserve';
 import { accountState, leftChecks, openAsks, outsideGuesses } from './marks';
 import { daysTo, salaryPlanOf, salaryWindow, type SalaryWindow } from './payday';
@@ -229,7 +230,10 @@ export type Todo =
   | { kind: 'confirm'; asks: number; accounts: string[] }
   | { kind: 'split'; window: SalaryWindow }
   /** Mốc còn phải trả của thẻ mất căn cứ, có khoản cùng ngày chưa rõ, hoặc khoản trả ngoài app do bản cũ tự ghi (P0-11). */
-  | { kind: 'cardLeft'; card: Account; period: PeriodKey };
+  | { kind: 'cardLeft'; card: Account; period: PeriodKey }
+  /** Đã ghi trả thẻ mà app còn tính nợ: hỏi hết nợ chưa. Khoản cố định chưa ghi: hỏi đã đóng chưa. */
+  | { kind: 'settled'; ask: SettledAsk }
+  | { kind: 'fixed'; ask: FixedAsk };
 
 /** Đỏ = rủi ro (thiếu tiền nghĩa vụ), cam = cần để ý, trung tính = nhắc. */
 export const todoTone = (t: Todo): 'risk' | 'warn' | 'info' =>
@@ -241,7 +245,8 @@ export const todoTone = (t: Todo): 'risk' | 'warn' | 'info' =>
 
 /** Việc cần xử lý, gấp nhất trước. Cảnh báo thiếu tiền gắn vào dòng thẻ quá hạn nếu cùng một nghĩa vụ. */
 export function todoList(data: AppData, sp: Cashflow, today: ISODate, extra: { remind?: boolean; recap?: PeriodKey; odd?: number } = {}): Todo[] {
-  const out: Todo[] = [];
+  const settled = settledAsks(data, sp.reserves);
+  const out: Todo[] = settled.map((ask) => ({ kind: 'settled' as const, ask }));
   let shortUsed = false;
   for (const r of sp.reserves) {
     if (r.overdueLeft <= 0) continue;
@@ -263,6 +268,7 @@ export function todoList(data: AppData, sp: Cashflow, today: ISODate, extra: { r
       const x = late.get(i.person);
       late.set(i.person, { amount: (x?.amount ?? 0) + i.amount, date: x && x.date < i.date ? x.date : i.date });
     }
+  for (const ask of fixedAsks(data, today)) out.push({ kind: 'fixed', ask });
   for (const [person, x] of late) out.push({ kind: 'late', person, ...x });
   if (sp.savingShort) out.push({ kind: 'saving', shortage: sp.savingShort });
   if (extra.remind) out.push({ kind: 'remind' });
@@ -279,9 +285,11 @@ const DUE_SOON = 3;
  */
 export function homeTodos(data: AppData, sp: Cashflow, today: ISODate, extra: Parameters<typeof todoList>[3] = {}): Todo[] {
   const base = todoList(data, sp, today, extra);
+  const settled = base.filter((t) => t.kind === 'settled');
+  const asked = new Set(settledAsks(data, sp.reserves).map((a) => `${a.card.id}:${a.period}`));
   const due: Todo[] = sp.reserves.flatMap((r) =>
     r.periods
-      .filter((p) => !p.overdue && p.status !== 'running' && daysTo(today, p.due) <= DUE_SOON)
+      .filter((p) => !p.overdue && p.status !== 'running' && daysTo(today, p.due) <= DUE_SOON && !asked.has(`${r.card.id}:${p.period}`))
       .map((p) => ({ kind: 'due' as const, card: r.card, amount: p.left, period: p.period, due: p.due, reserve: r })),
   );
   const asks = openAsks(data, today).length;
@@ -297,6 +305,6 @@ export function homeTodos(data: AppData, sp: Cashflow, today: ISODate, extra: Pa
   const risk = base.filter((t) => todoTone(t) === 'risk');
   const statement = base.filter((t) => t.kind === 'statement');
   const salary = base.filter((t) => t.kind === 'salary');
-  const other = base.filter((t) => !risk.includes(t) && t.kind !== 'statement' && t.kind !== 'salary');
-  return [...risk, ...due, ...cardLeft, ...confirm, ...statement, ...salary, ...split, ...other];
+  const other = base.filter((t) => !risk.includes(t) && t.kind !== 'settled' && t.kind !== 'statement' && t.kind !== 'salary');
+  return [...settled, ...risk, ...due, ...cardLeft, ...confirm, ...statement, ...salary, ...split, ...other];
 }

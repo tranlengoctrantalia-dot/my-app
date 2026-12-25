@@ -451,6 +451,55 @@ export const L = {
 
   /* Xem cách cân đối (khi Có thể chi hôm nay = 0) */
   /* Dự báo dòng tiền nhiều tháng + thử cân đối (TASK-0021 Đợt 3c) */
+  /* Dòng tiền dạng sổ */
+  flow: {
+    title: 'Dòng tiền',
+    info: 'Mỗi dòng một khoản, cột cuối là tiền còn lại sau khoản đó. Chạm một dòng để xử lý. Ước tính: chưa có ngày trả, hoặc kỳ thẻ còn đang quẹt. Để dành và ăn tiêu lấy theo Ngân sách, trừ ở cuối. Tiền người khác nợ và hoàn tiền chưa duyệt không tính.',
+    short: 'Thiếu {amount}',
+    ok: 'Đủ tiền tới {date}',
+    many: '{n} khoản',
+    colDate: 'Ngày',
+    colName: 'Khoản',
+    colAmount: 'Tiền',
+    colLeft: 'Còn lại',
+    now: 'Đang có',
+    away: 'Tiền mục tiêu',
+    estimate: 'ước tính',
+    saving: 'Để dành, góp quỹ',
+    flex: 'Ăn tiêu dự tính',
+    more: 'Xem tháng {m}',
+    paid: 'Đã trả rồi',
+    day: 'Đổi ngày',
+    fix: 'Sửa số',
+    skipped: '{name}: xong tháng này',
+    limitTitle: '{name} tháng {m}',
+    limit: 'Số tiền',
+    limitSave: 'Lưu',
+  },
+
+  /* Hỏi đúng lúc: hết nợ thẻ chưa, đã đóng khoản cố định chưa */
+  asks: {
+    answer: 'Trả lời',
+    settledTodo: 'Thẻ {card} hạn {date}: hết nợ chưa?',
+    settledTodoSub: 'App tính còn {amount}',
+    settledTitle: '{card} · hạn {date}',
+    settledInfo: 'App tính số phải trả từ giao dịch đã ghi nên có thể lệch với ngân hàng. Bấm Hết rồi khi ngân hàng báo kỳ này không còn nợ: kỳ này về 0, ví và giao dịch giữ nguyên, phần lệch vẫn lưu ở Chi tiết thẻ và bỏ được.',
+    settledAsk: 'Ngân hàng báo hết nợ kỳ này chưa?',
+    total: 'App tính phải trả',
+    paid: 'Đã trả',
+    left: 'App tính còn',
+    settledYes: 'Hết rồi',
+    settledNo: 'Còn nợ',
+    fixedTodo: '{name} tháng {m}: đã đóng chưa?',
+    fixedTitle: '{name} tháng {m}',
+    fixedInfo: 'Đã đóng: ghi một khoản chi và trừ ví. Không đóng: app thôi chừa tiền tháng này, hoàn tác ở Dòng tiền.',
+    fixedAmount: 'Số tiền',
+    fixedFrom: 'Từ',
+    fixedDate: 'Ngày',
+    fixedYes: 'Đã đóng',
+    fixedNo: 'Tháng này không đóng',
+  },
+
   fc: {
     title: 'Dòng tiền các tháng',
     info: 'Tháng này bắt đầu từ tiền thật đang có. Các tháng sau là dự kiến: lương và chi cố định theo Ngân sách từng tháng, đúng ngày; ăn tiêu theo ngân sách (tính hết vào cuối tháng); trả góp đúng hạn kỳ thẻ. Số dư cuối tháng chuyển sang đầu tháng sau. Hoàn tiền đang chờ và tiền người khác nợ không được cộng.',
@@ -2887,6 +2936,8 @@ export const L = {
       {
         date: '2026-12-25',
         items: [
+          'Dòng tiền: mỗi khoản một dòng kèm số còn lại, chạm để xử lý',
+          'Trả thẻ xong app hỏi hết nợ chưa; khoản cố định chưa ghi thì hỏi đã đóng chưa',
           'Thẻ: kỳ góp cũ từ trước khi dùng app coi như đã trả, hết báo quá hạn nhầm',
           'Thẻ: ghi số còn phải trả ngân hàng báo, có lịch sử và hoàn tác',
           'Mua được không: báo khi lấn quỹ đang khoá, mức mua tối đa',
@@ -2947,6 +2998,7 @@ export const L = {
       },
     ],
     tips: {
+      flowActs: { title: 'Mới: xử lý tại dòng', text: 'Chạm một dòng để báo đã trả, đổi ngày hay sửa số.' },
       oldDue: { title: 'Mới: kỳ góp cũ', text: 'App coi như đã trả. Còn nợ thật thì bấm đây.' },
       nav2: { title: 'Mới: ô Tiền', text: 'Ví, thẻ phải trả, Sổ chi, công nợ, hoàn tiền nằm ở đây. Báo cáo ở Khám phá.' },
       goalPlan: { title: 'Mới: Lịch góp', text: 'Đặt số góp mỗi tháng để biết ngày đạt mục tiêu.' },

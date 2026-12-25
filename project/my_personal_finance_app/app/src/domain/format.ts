@@ -10,6 +10,8 @@ export const setMoneyMask = (on: boolean) => {
   masked = on;
 };
 export const money = (n: number) => (masked ? `${L.privacy.mask}đ` : `${nf.format(Math.round(n))}đ`);
+/** Số không kèm đơn vị, cho bảng nhiều cột (ẩn số tiền thì vẫn che). */
+export const plainMoney = (n: number) => (masked ? L.privacy.mask : nf.format(Math.round(n)));
 export const plain = (n: number) => nf.format(Math.round(n));
 /** Số gọn cho ô nhỏ: 860k · 1,2tr · 12tr (ẩn số tiền thì vẫn che). */
 export function moneyShort(n: number) {

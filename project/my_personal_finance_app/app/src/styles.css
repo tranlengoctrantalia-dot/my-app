@@ -5257,40 +5257,101 @@ body:has(.pick-bar) .bot {
   margin: 14px 0 4px;
   font-weight: 600;
 }
-.fc-month {
-  margin-top: 14px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+/* Dòng tiền dạng sổ */
+.flow-top {
+  margin: 2px 0 14px;
 }
-.fc-month--later {
-  border-style: dashed;
+.flow-top b {
+  display: block;
+  font-size: 24px;
+  line-height: 1.2;
 }
-.fc-month h3 {
-  margin: 0 0 6px;
-  font-size: 15px;
+.flow-top span {
+  display: block;
+  margin-top: 4px;
 }
-.fc-month .tag {
-  margin-left: 6px;
+.flow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  font-size: 14px;
 }
-.fc-month__end {
+.flow__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.flow__row:disabled {
+  opacity: 1;
+}
+.flow__row small {
+  display: block;
+  font-size: 12px;
+}
+.flow__row > :nth-child(n + 3) {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.flow__row > :nth-child(4) {
   font-weight: 700;
 }
-.fc-flow {
-  display: grid;
-  grid-template-columns: 42px 1fr auto;
-  gap: 8px;
-  padding: 6px 0;
-  font-size: 13px;
-  border-bottom: 1px solid var(--line);
-  align-items: baseline;
-}
-.fc-flow__date {
+.flow__head {
+  min-height: 0;
+  padding-block: 4px;
+  border-top: 0;
   color: var(--muted);
+  font-size: 12px;
 }
-.fc-flow__name .tag {
-  margin-left: 6px;
+.flow__row--bad,
+.flow__acts--bad {
+  background: color-mix(in srgb, var(--neg) 14%, transparent);
+}
+.flow__row--bad {
+  border-top-color: transparent;
+  border-radius: 10px;
+}
+.flow__row--bad.is-open {
+  border-radius: 10px 10px 0 0;
+}
+.flow__acts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 8px 12px;
+}
+.flow__acts--bad {
+  border-radius: 0 0 10px 10px;
+}
+.flow__acts .chip {
+  min-height: 40px;
+  background: var(--surface);
+}
+.flow__sum {
+  border-top-width: 2px;
+}
+.flow-skip {
+  margin-top: 10px;
+}
+.flow-more {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.flow-more .btn {
+  flex: 1;
 }
 
 /* Lịch trả góp */

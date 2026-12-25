@@ -8,7 +8,7 @@ import { refundLate, refundPending, refundsOpen } from '../domain/refund';
 import type { Account, PeriodKey, Transaction } from '../domain/types';
 import { AskList, StateTag } from '../components/BalanceCheck';
 import { LeftRow } from '../components/CardLeft';
-import { ForecastSheet } from '../components/Forecast';
+import { FlowSheet } from '../components/FlowSheet';
 import { Icon } from '../components/icons';
 import { LineIcon } from '../components/LineIcon';
 import { QuickUpdateSheet } from '../components/QuickUpdate';
@@ -129,7 +129,7 @@ export function Money({ go, onEdit, onTransfer, onPay }: { go: (t: Tab) => void;
         {cardScreenReachable(data) && <LinkRow icon="card" label={M.cardInst} onClick={() => go('card')} />}
         {(mods.split || rec > 0 || owe > 0) && <LinkRow icon="handshake" label={L.me.split} sub={split || undefined} onClick={() => go('split')} />}
         {refunds.length > 0 && <LinkRow icon="undo" label={M.refunds} sub={t(M.refundsSub, { amount: money(refundPending(data)) })} onClick={() => setOpen('refunds')} />}
-        <LinkRow icon="trending_up" label={L.fc.title} onClick={() => setOpen('forecast')} />
+        <LinkRow icon="trending_up" label={L.flow.title} onClick={() => setOpen('forecast')} />
       </ul>
 
       {open === 'update' && <QuickUpdateSheet onClose={() => setOpen(null)} />}
@@ -142,7 +142,7 @@ export function Money({ go, onEdit, onTransfer, onPay }: { go: (t: Tab) => void;
           }}
         />
       )}
-      {open === 'forecast' && <ForecastSheet onClose={() => setOpen(null)} />}
+      {open === 'forecast' && <FlowSheet onPay={onPay} onClose={() => setOpen(null)} />}
       {open === 'refunds' && (
         <Sheet title={M.refunds} onClose={() => setOpen(null)}>
           <ul className="me-list">

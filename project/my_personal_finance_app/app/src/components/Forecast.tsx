@@ -4,19 +4,17 @@
  */
 import { Fragment, useState } from 'react';
 import { monthOf, monthRange, shiftPeriod, todayISO } from '../domain/calc';
-import { assumedFixed, balanceLevers, cardDueIn, forecast, leverDate, leverPeriod, shortToday, simulate, type Forecast, type ForecastFlow, type Lever } from '../domain/forecast';
+import { assumedFixed, balanceLevers, cardDueIn, forecast, leverDate, leverPeriod, shortToday, simulate, type Forecast, type Lever } from '../domain/forecast';
 import { personName } from '../domain/split';
-import { dm, money, periodLabel } from '../domain/format';
+import { dm, money } from '../domain/format';
 import { useStore } from '../store';
-import { forecastName } from './PayPlan';
 import { CategoryForm } from './Manage';
-import { Info, MoneyInput, Sheet } from './ui';
+import { Info, MoneyInput } from './ui';
 import { NewTip } from './WhatsNew';
 import { L } from '../labels';
 import { t } from '../i18n';
 
 const F = L.fc;
-const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 /** Thiếu hôm nay / lần đầu / nhiều nhất của một dự báo (dùng ở sheet Cân đối và Dòng tiền). */
 export function ShortRows({ fc, worstOnly }: { fc: Forecast; worstOnly?: boolean }) {
@@ -205,78 +203,3 @@ export function Simulate({ until }: { until: string }) {
 }
 
 const monthNo = (m: string) => String(Number(m.slice(5, 7)));
-
-function FlowRow({ f }: { f: ForecastFlow }) {
-  const { data } = useStore();
-  return (
-    <li className="fc-flow">
-      <span className="fc-flow__date">{dm(f.date)}</span>
-      <span className="fc-flow__name">
-        {cap(forecastName(f, data.settings))}
-        {f.assumed ? <span className="tag tag--warn">{F.assumed}</span> : f.expected ? <span className="tag">{F.expected}</span> : null}
-      </span>
-      <b className={`num ${f.out || f.cardId ? '' : 'pos'}`}>{f.out ? `−${money(f.amount)}` : f.cardId ? money(f.amount) : `+${money(f.amount)}`}</b>
-    </li>
-  );
-}
-
-/** Dòng tiền tháng này + 2 tháng tới: đầu tháng → thu / chi → cuối tháng, bấm xem từng khoản. */
-export function ForecastSheet({ onClose }: { onClose: () => void }) {
-  const { data } = useStore();
-  const today = todayISO();
-  const month = monthOf(today);
-  const until = shiftPeriod(month, 2);
-  const fc = forecast(data, today, until);
-  const line = (label: string, n: number, sign: 1 | -1, tag?: string) =>
-    n !== 0 && (
-      <div>
-        <dt>
-          {label}
-          {tag && <span className="tag">{tag}</span>}
-        </dt>
-        <dd className="num">{sign < 0 ? `−${money(n)}` : money(n)}</dd>
-      </div>
-    );
-  return (
-    <Sheet title={F.title} info={F.info} onClose={onClose}>
-      <ShortRows fc={fc} />
-      <AssumedNote fc={fc} />
-      {fc.months.map((m) => {
-        const flows = fc.flows.filter((f) => f.month === m.month || (m.current && f.date < `${month}-01`));
-        return (
-          <section key={m.month} className={`fc-month ${m.current ? '' : 'fc-month--later'}`}>
-            <h3>{t(m.current ? F.now : F.later, { month: periodLabel(m.month) })}</h3>
-            <dl className="ledger">
-              <div>
-                <dt>
-                  {m.current ? F.startNow : F.start}
-                  <span className="tag">{m.current ? F.actual : F.expected}</span>
-                </dt>
-                <dd className={`num ${m.start < 0 ? 'neg' : ''}`}>{money(m.start)}</dd>
-              </div>
-              {line(F.income, m.income, 1, F.expected)}
-              {line(F.fixed, m.fixed, -1)}
-              {line(F.cards, m.cards, -1)}
-              {line(F.saving, m.saving, -1)}
-              {line(F.flex, m.flex, -1, F.expected)}
-              <div className="fc-month__end">
-                <dt>{F.end}</dt>
-                <dd className={`num ${m.end < 0 ? 'neg' : ''}`}>{money(m.end)}</dd>
-              </div>
-            </dl>
-            {flows.length > 0 && (
-              <details className="fold">
-                <summary>{F.items}</summary>
-                <ul className="plain-list">
-                  {flows.map((f, i) => (
-                    <FlowRow key={i} f={f} />
-                  ))}
-                </ul>
-              </details>
-            )}
-          </section>
-        );
-      })}
-    </Sheet>
-  );
-}

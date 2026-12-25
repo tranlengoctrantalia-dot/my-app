@@ -20,11 +20,13 @@ import { WalletSheet } from '../components/Wallets';
 import { setupSteps } from '../domain/modules';
 import { Info, Sheet } from '../components/ui';
 import { NewTip } from '../components/WhatsNew';
-import { PayPlanSheet, flowName, forecastName } from '../components/PayPlan';
+import { flowName, forecastName } from '../components/PayPlan';
 import { refundBacks, refundChecks } from '../domain/refund';
 import { cashflow, type Cashflow } from '../domain/cashflow';
 import { atLeastNext, forecast, shortToday } from '../domain/forecast';
-import { AssumedNote, ForecastSheet, ShortRows, Simulate } from '../components/Forecast';
+import { AssumedNote, ShortRows, Simulate } from '../components/Forecast';
+import { FixedSheet, SettledSheet } from '../components/Asks';
+import { FlowSheet } from '../components/FlowSheet';
 import { GoalHero, SplitSheet, SurplusCard, UntilCard, UntilSheet } from '../components/HomeToday';
 import { activePlan, surplus, type SalaryWindow, windowOfPlan } from '../domain/payday';
 import { endOfMonthParts, homeAnswers, homeTodos, moneyAside, moneyBack, shortGap, shortKind, todoList, todoTone, type BackItem, type Todo } from '../domain/home';
@@ -122,6 +124,7 @@ export function Overview({
   const [allTodo, setAllTodo] = useState(false);
   const [untilOpen, setUntilOpen] = useState(false);
   const [cardLeft, setCardLeft] = useState<Extract<Todo, { kind: 'cardLeft' }> | null>(null);
+  const [asking, setAsking] = useState<Extract<Todo, { kind: 'settled' | 'fixed' }> | null>(null);
   const [splitting, setSplitting] = useState<SalaryWindow | null>(null);
   const [keptList, setKept] = useStored('vi-cua-nang/surplus-kept');
   const [oddSeenList, setOddSeen] = useStored('vi-cua-nang/odd-seen');
@@ -155,7 +158,8 @@ export function Overview({
     dispatch({ type: 'settings', patch: { salaryCheck: next } });
   };
   const tapTodo = (x: Todo) => {
-    if (x.kind === 'due') setPaying(x.reserve);
+    if (x.kind === 'settled' || x.kind === 'fixed') setAsking(x);
+    else if (x.kind === 'due') setPaying(x.reserve);
     else if (x.kind === 'confirm') setWallet(true);
     else if (x.kind === 'cardLeft') setCardLeft(x);
     else if (x.kind === 'split') setSplitting(x.window);
@@ -366,6 +370,8 @@ export function Overview({
           onClose={() => setUntilOpen(false)}
         />
       )}
+      {asking?.kind === 'settled' && <SettledSheet ask={asking.ask} onClose={() => setAsking(null)} />}
+      {asking?.kind === 'fixed' && <FixedSheet ask={asking.ask} onClose={() => setAsking(null)} />}
       {cardLeft && <CardLeftSheet card={cardLeft.card} period={cardLeft.period} onClose={() => setCardLeft(null)} />}
       {splitting && <SplitSheet window={splitting} onClose={() => setSplitting(null)} />}
       {spendOpen && (
@@ -388,6 +394,10 @@ export function Overview({
           onSalary={() => {
             setEomOpen(false);
             setSalaryOpen(true);
+          }}
+          onFlow={() => {
+            setEomOpen(false);
+            setPlanOpen(true);
           }}
           onClose={() => setEomOpen(false)}
         />
@@ -430,7 +440,7 @@ export function Overview({
           onClose={() => setPaying(null)}
         />
       )}
-      {planOpen && <PayPlanSheet onClose={() => setPlanOpen(false)} onCards={() => go('card')} />}
+      {planOpen && <FlowSheet onPay={onPay} onClose={() => setPlanOpen(false)} />}
       {recapOpen && <RecapSheet period={lastPeriod} onClose={() => setRecapOpen(false)} />}
       {oddOpen && (
         <OddSheet
@@ -525,6 +535,16 @@ function useTodoText({ x, onTap, onPay }: TodoProps) {
       title = x.due === todayISO() ? tr(L.home2.dueToday, { card: x.card.name }) : tr(L.home2.due, { card: x.card.name, date: dm(x.due) });
       sub = tr(L.home2.dueSub, { amount: money(x.amount) });
       act = D.pay;
+      break;
+    case 'settled':
+      title = tr(L.asks.settledTodo, { card: cardName(x.ask.card), date: dm(x.ask.due) });
+      sub = tr(L.asks.settledTodoSub, { amount: money(x.ask.left) });
+      act = L.asks.answer;
+      break;
+    case 'fixed':
+      title = tr(L.asks.fixedTodo, { name: x.ask.category.name, m: Number(todayISO().slice(5, 7)) });
+      sub = money(x.ask.amount);
+      act = L.asks.answer;
       break;
     case 'confirm':
       title = x.asks ? tr(L.home2.confirmAsk, { n: x.asks }) : L.wallet.edit;
@@ -696,7 +716,6 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
   const fc = forecast(data, today, until);
   const first = fc.firstShort;
   const now = shortToday(fc);
-  const [months, setMonths] = useState(false);
   const why = first
     ? tr(C.whyShort, { amount: money(first.amount), date: dm(first.date), cause: forecastName(first.cause, data.settings) })
     : sp.limitedBy === 'budget'
@@ -756,16 +775,15 @@ function BalanceSheet({ sal, onClose, go }: { sal: SalaryState; onClose: () => v
         ))}
       </ul>
       <Simulate until={until} />
-      <button className="link fc-open" onClick={() => setMonths(true)}>
+      <button className="link fc-open" onClick={() => go('plan')}>
         {L.fc.open} ›
       </button>
-      {months && <ForecastSheet onClose={() => setMonths(false)} />}
     </Sheet>
   );
 }
 
 /** Chạm "Dự kiến cuối tháng": từng phần cộng / trừ, tổng = số trên trang chủ. */
-function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof endOfMonthParts>; sp: Cashflow; sal: SalaryState; onSalary: () => void; onClose: () => void }) {
+function EomSheet({ eom, sp, sal, onSalary, onFlow, onClose }: { onFlow: () => void; eom: ReturnType<typeof endOfMonthParts>; sp: Cashflow; sal: SalaryState; onSalary: () => void; onClose: () => void }) {
   const S = T.eomSheet;
   const SS = L.today.salary;
   const { data } = useStore();
@@ -802,7 +820,6 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
       : undefined;
   const next = shiftPeriod(monthOf(today), 1);
   // Thẻ quẹt tháng này (sau ngày chốt) và trả góp: đến hạn tháng sau, không trừ vào cuối tháng này — chỉ để biết.
-  const [months, setMonths] = useState(false);
   const nextDue = forecast(data, today, next)
     .flows.filter((f) => f.month === next && f.out && (f.kind === 'card' || f.kind === 'installment'))
     .reduce((a, f) => a + f.amount, 0);
@@ -1013,10 +1030,9 @@ function EomSheet({ eom, sp, sal, onSalary, onClose }: { eom: ReturnType<typeof 
           <span className="link">{sal.status === 'unconfirmed' ? T.todos.check : S.salaryChange}</span>
         </button>
       )}
-      <button className="link fc-open" onClick={() => setMonths(true)}>
+      <button className="link fc-open" onClick={() => onFlow()}>
         {L.fc.open} ›
       </button>
-      {months && <ForecastSheet onClose={() => setMonths(false)} />}
     </Sheet>
   );
 }
