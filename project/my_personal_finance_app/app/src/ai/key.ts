@@ -40,6 +40,8 @@ export const getProvider = (): Provider => (read(PROVIDER) === 'claude' ? 'claud
 export const setProvider = (p: Provider) => write(PROVIDER, p);
 
 export const getApiKey = (p: Provider = getProvider()) => read(KEYS[p]);
+/** Đã nhập khoá AI: hiện nút trợ lý. */
+export const aiReady = () => !!getApiKey();
 export const setApiKey = (key: string, p: Provider = getProvider()) => write(KEYS[p], key);
 
 export const getGeminiModel = () => {

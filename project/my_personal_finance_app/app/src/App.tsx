@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { ChatSheet, aiReady } from './components/ChatBot';
+import { aiReady } from './ai/key';
 import { isLoan, nextDuePeriod, monthOf, todayISO } from './domain/calc';
 import type { Transaction } from './domain/types';
 import { downloadBackup, useStore } from './store';
@@ -34,7 +34,8 @@ import { L } from './labels';
 // Mở từ link mời vào sổ chung → nhớ mã sổ, vào thẳng màn hình sổ chung.
 const joinId = captureJoinLink();
 
-// Phần AI (SDK Claude + zod) khá nặng nên chỉ tải khi mở màn hình nhập tự động.
+// Phần AI (SDK Claude + zod) khá nặng nên chỉ tải khi mở nhập tự động / trợ lý. Đừng import tĩnh `ai/extract`, `ai/chat` ở màn chính.
+const ChatSheet = lazy(() => import('./components/ChatBot').then((m) => ({ default: m.ChatSheet })));
 const Report = lazy(() => import('./screens/Report').then((m) => ({ default: m.Report })));
 const Shared = lazy(() => import('./screens/Shared'));
 const ImportSheet = lazy(() => import('./components/ImportSheet').then((m) => ({ default: m.ImportSheet })));
@@ -328,7 +329,11 @@ function Main() {
         )}
       </main>
       {tab === 'home' && tourRun > 0 && !form && <Tour key={tourRun} id="home3" steps={homeTour(last === 'card', modulesOf(data).split, ui2)} />}
-      {chat && <ChatSheet onClose={() => setChat(false)} />}
+      {chat && (
+        <Suspense fallback={null}>
+          <ChatSheet onClose={() => setChat(false)} />
+        </Suspense>
+      )}
       {form && (
         <TxForm
           tx={form === 'new' || form === 'transfer' || form === 'income' ? undefined : form}
