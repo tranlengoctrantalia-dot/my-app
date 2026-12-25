@@ -14,7 +14,7 @@
 import { cardSettings, installmentAmount, monthOf, monthRange, periodInfo, periodOf, salaryState, shiftPeriod, sum } from './calc';
 import { owedIncoming } from './advice';
 import { refundBacks } from './refund';
-import { capCardRefunds, cashflow, fixedDueDay, refundFlows, type CashflowOptions, type Flow } from './cashflow';
+import { afterPay, capCardRefunds, cashflow, fixedDueDay, refundFlows, type CashflowOptions, type Flow } from './cashflow';
 import { planFlows, savingReleased } from './goalBook';
 import { isSaveCategory } from './reserve';
 import { budgetOf } from './coach';
@@ -113,7 +113,8 @@ export function forecast(data: AppData, today: ISODate, until: PeriodKey, opt: F
         const save = isSaveCategory(c);
         const day = save ? 1 : fixedDueDay(data, c.id);
         flows.push({
-          date: dayIn(m, day ?? 1),
+          // Chưa đặt ngày: có lương tháng đó thì trả sau ngày lương, không thì giả định ngày 1.
+          date: !day && !save && salary > 0 ? afterPay(periodInfo(m, data.settings).salary) : dayIn(m, day ?? 1),
           assumed: !day || undefined,
           kind: save ? 'saving' : 'fixed',
           label: c.name,

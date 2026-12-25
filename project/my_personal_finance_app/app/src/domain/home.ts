@@ -12,7 +12,7 @@ import { forecast } from './forecast';
 import { coverAsks, fixedAsks, settledAsks, type CoverAsk, type FixedAsk, type SettledAsk } from './monthly';
 import type { CardReserve } from './reserve';
 import { accountState, leftChecks, openAsks, outsideGuesses } from './marks';
-import { daysTo, salaryPlanOf, salaryWindow, type SalaryWindow } from './payday';
+import { reallyShort, daysTo, salaryPlanOf, salaryWindow, type SalaryWindow } from './payday';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
 export interface EndOfMonth {
@@ -287,7 +287,8 @@ const DUE_SOON = 3;
  * Mục tiêu và cuối kỳ là thẻ riêng bên dưới.
  */
 export function homeTodos(data: AppData, sp: Cashflow, today: ISODate, extra: Parameters<typeof todoList>[3] = {}): Todo[] {
-  const base = todoList(data, sp, today, extra);
+  // Khoản tới hạn sau ngày lương mà lương trả đủ thì không báo thiếu (khớp số "Tiêu được tới ngày lương").
+  const base = todoList(data, sp, today, extra).filter((t) => t.kind !== 'short' || reallyShort(data, today, t.shortage.date, sp));
   const settled = base.filter((t) => t.kind === 'settled');
   const asked = new Set(settledAsks(data, sp.reserves).map((a) => `${a.card.id}:${a.period}`));
   const due: Todo[] = sp.reserves.flatMap((r) =>

@@ -128,6 +128,9 @@ const dayIn = (month: PeriodKey, day: number) => {
   return `${month}-${pad(Math.min(day, last))}`;
 };
 
+/** Khoản chưa đặt ngày trả bằng lương của tháng đó: tính là ngày sau ngày lương (không vượt cuối tháng). */
+export const afterPay = (pay: ISODate): ISODate => dayIn(monthOf(pay), Number(pay.slice(8)) + 1);
+
 /**
  * Đi từng khoản theo ngày; trả về ngày đầu tiên tiền âm.
  * `amount` = số thiếu cuối ngày đó; `worst` = thiếu nhiều nhất trước khi có tiền vào lại.

@@ -47,12 +47,12 @@ const tx = (id: string, date: string, amount: number, extra: Partial<Transaction
 });
 
 describe('3c: ngày trả khoản cố định', () => {
-  it('chưa có ngày → tháng này chừa ngay hôm nay, tháng sau ngày 1, ghi rõ là giả định', () => {
+  it('chưa có ngày → tháng này chừa ngay hôm nay, tháng sau trả ngay sau ngày lương (25), ghi rõ là giả định', () => {
     const d = base(10_000_000);
     const fixed = cashflow(d, TODAY).flows.find((f) => f.kind === 'fixed');
     expect(fixed).toMatchObject({ date: TODAY, assumed: true });
     const fc = forecast(d, TODAY, '2027-01');
-    expect(fc.flows.find((f) => f.kind === 'fixed' && f.month === '2027-01')).toMatchObject({ date: '2027-01-01', assumed: true });
+    expect(fc.flows.find((f) => f.kind === 'fixed' && f.month === '2027-01')).toMatchObject({ date: '2027-01-26', assumed: true });
     expect(assumedFixed(fc).map((x) => x.categoryId)).toEqual(['family']);
   });
 

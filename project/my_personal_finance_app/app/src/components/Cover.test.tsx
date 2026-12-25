@@ -83,17 +83,17 @@ describe('màn hình', () => {
     cleanup();
     vi.useRealTimers();
   });
-  it('hỏi ở Hôm nay → Đúng → hết hỏi; đổi lại được trong Ngân sách', () => {
+  it('hỏi ở Hôm nay → Có → hết hỏi; đổi lại được trong Ngân sách', () => {
     render(<StoreProvider><Spy /><App /></StoreProvider>);
     act(() => send({ type: 'replace', data: make([gave, fee, own]) }));
-    fireEvent.click(screen.getByText('8.000.000đ này được cho để trả hả?'));
-    fireEvent.click(screen.getByRole('button', { name: 'Đúng' }));
+    fireEvent.click(screen.getByText('Có người cho tiền đóng khoản này?'));
+    fireEvent.click(screen.getByRole('button', { name: 'Có' }));
     expect(spent(data)).toBe(300_000);
-    expect(screen.queryByText('8.000.000đ này được cho để trả hả?')).toBeNull();
+    expect(screen.queryByText('Có người cho tiền đóng khoản này?')).toBeNull();
     fireEvent.click([...document.querySelectorAll('.nav__item')].find((x) => x.textContent!.includes('Kế hoạch'))!);
     fireEvent.click([...document.querySelectorAll('.budget-item')].find((x) => x.textContent!.includes('Mua sắm'))!);
-    expect(document.querySelector('[data-covered] summary')!.textContent).toBe('Được cho tiền · 8.000.000đ');
-    fireEvent.click(screen.getByRole('button', { name: 'Tính lại vào ngân sách' }));
+    expect(document.querySelector('[data-covered] summary')!.textContent).toBe('Người khác cho · 8.000.000đ');
+    fireEvent.click(screen.getByRole('button', { name: 'Tính là tiền của mình' }));
     expect(spent(data)).toBe(8_300_000);
   });
 });

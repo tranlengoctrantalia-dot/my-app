@@ -119,11 +119,12 @@ export function UntilSheet({ sp, onByDay, onClose }: { sp: Cashflow; onByDay: ()
           <span>{sp.fromSettings ? R.cashSettings : R.cash}</span>
           <b className="num">{money(sp.cash)}</b>
         </div>
-        {row(R.cards, sp.cards)}
-        {row(R.fixed, sp.fixed)}
-        {row(R.saving, sp.saving)}
+        {row(R.cards, u.before.cards)}
+        {row(R.fixed, u.before.fixed)}
+        {row(R.saving, u.before.saving)}
         {row(R.setAway, sp.setAway)}
         {u.later.map((f, i) => row(`${dm(f.date)} · ${forecastName(f, data.settings)}${f.assumed ? ` · ${H.assumed}` : ''}`, f.amount, `l${i}`))}
+        {row(H.lateNeed, u.lateNeed)}
         {(u.missing > 0 ? [[H.short, u.missing - u.missingLate] as const, [H.shortLate, u.missingLate] as const].filter(([, v]) => v > 0) : [[H.result, u.room] as const]).map(([name, v]) => (
           <div key={name}>
             <b>{name}</b>
@@ -131,9 +132,12 @@ export function UntilSheet({ sp, onByDay, onClose }: { sp: Cashflow; onByDay: ()
           </div>
         ))}
       </div>
-      <button className="btn btn--block mb-cta" onClick={onByDay}>
-        {H.byDay}
-      </button>
+      {/* Bảng theo ngày chừa luôn khoản sau ngày lương: chỉ mở khi không nói ngược với số ở trên. */}
+      {(sp.amount > 0 || u.room <= 0) && (
+        <button className="btn btn--block mb-cta" onClick={onByDay}>
+          {H.byDay}
+        </button>
+      )}
     </Sheet>
   );
 }

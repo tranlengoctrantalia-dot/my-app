@@ -548,8 +548,8 @@ function useTodoText({ x, onTap, onPay }: TodoProps) {
       act = L.asks.answer;
       break;
     case 'cover':
-      title = tr(L.asks.coverTodo, { amount: money(x.ask.tx.amount) });
-      sub = x.ask.tx.merchant;
+      title = L.asks.coverTodo;
+      sub = `${x.ask.tx.merchant} · ${money(x.ask.tx.amount)}`;
       act = L.asks.answer;
       break;
     case 'confirm':

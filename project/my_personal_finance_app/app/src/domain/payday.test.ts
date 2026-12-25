@@ -4,6 +4,7 @@ import { starterData } from '../data/starter';
 import { cashflow } from './cashflow';
 import { nextPayday, planLiving, proposeSplit, salaryWindow, saveSalaryPlan, dropSalaryPlan, surplus, untilPayday } from './payday';
 import { sum } from './calc';
+import { homeTodos } from './home';
 import type { AppData } from './types';
 
 const M = 1_000_000;
@@ -43,8 +44,32 @@ describe('ngày lương kế tiếp: không giả định lương đã về', ()
 });
 
 describe('tiêu được tới ngày lương', () => {
+  /** Gửi gia đình đặt ngày 2 hằng tháng (trước ngày lương 5). */
+  const dated = (d: AppData): AppData => ({ ...d, categories: d.categories.map((c) => (c.id === 'family' ? { ...c, dueDay: 2 } : c)) });
+  it('khoản tháng sau chưa đặt ngày: trả sau lương nên không trừ; sang tháng mới, chờ lương, số vẫn không tụt', () => {
+    const d = make({ transactions: tx([salary('2026-12-05')]) }, 3.5 * M);
+    expect(untilPayday(d, '2026-12-24')).toMatchObject({ later: [], missing: 0, room: cashflow(d, '2026-12-24').free });
+    const paid = make({ transactions: tx([salary('2026-12-05')]), budgets: [{ ...month('2026-12'), lines: [] }, month('2027-01'), month('2027-02')] }, 3.5 * M);
+    expect(untilPayday(paid, '2026-12-31').room).toBe(3.5 * M);
+    expect(untilPayday(paid, '2027-01-01').room).toBe(3.5 * M);
+  });
+  it('Hôm nay chỉ báo thiếu khi lương về vẫn không đủ trả thẻ', () => {
+    const card = (income: number): AppData => {
+      const d = make({ budgets: [{ ...month('2026-12', income), lines: [] }, { ...month('2027-01', income), lines: [] }, { ...month('2027-02', income), lines: [] }] }, 2 * M);
+      return { ...d, accounts: [...d.accounts, { id: 'T', name: 'T', kind: 'credit', cutoffDay: 1, dueDay: 25 }], transactions: tx([{ id: 'c', date: '2026-12-10', merchant: 'x', amount: 11 * M, myShare: 11 * M, categoryId: 'shopping', accountId: 'T', reimbursed: 0 }]) } as AppData;
+    };
+    const short = (d: AppData) => homeTodos(d, cashflow(d, '2026-12-24'), '2026-12-24').some((t) => t.kind === 'short');
+    expect(cashflow(card(20 * M), '2026-12-24').shortage?.amount).toBe(9 * M);
+    expect([short(card(20 * M)), short(card(5 * M))]).toEqual([false, true]);
+    expect(untilPayday(card(20 * M), '2026-12-24').room).toBe(2 * M);
+    expect(untilPayday(card(5 * M), '2026-12-24')).toMatchObject({ room: 0, lateNeed: 6 * M, missing: 4 * M, missingLate: 4 * M });
+  });
+  it('không rõ mức lương: giữ hết như trước', () => {
+    const d = make({ budgets: [{ ...month('2026-12', 0) }] }, 15 * M);
+    expect(untilPayday(d, '2026-12-24')).toMatchObject({ lateNeed: 0, room: cashflow(d, '2026-12-24').free - M });
+  });
   it('trừ khoản tháng sau đến trước ngày lương; để dành tháng sau lấy từ lương sau nên không trừ', () => {
-    const d = make({ transactions: tx([salary('2026-12-05')]) }, 15 * M);
+    const d = dated(make({ transactions: tx([salary('2026-12-05')]) }, 15 * M));
     const u = untilPayday(d, '2026-12-24');
     expect(u).toMatchObject({ date: '2027-01-05', days: 12, missing: 0 });
     expect(u.later.map((f) => [f.kind, f.amount])).toEqual([['fixed', M]]);
@@ -57,7 +82,7 @@ describe('tiêu được tới ngày lương', () => {
     expect(untilPayday(base, '2026-12-24').room).toBe(room(10));
   });
   it('không đủ thì 0 và nói thiếu bao nhiêu', () => {
-    const d = make({ transactions: tx([salary('2026-12-05')]) }, 3.5 * M);
+    const d = dated(make({ transactions: tx([salary('2026-12-05')]) }, 3.5 * M));
     expect(cashflow(d, '2026-12-24').free).toBe(0.5 * M);
     expect(untilPayday(d, '2026-12-24')).toMatchObject({ room: 0, missing: 0.5 * M });
   });

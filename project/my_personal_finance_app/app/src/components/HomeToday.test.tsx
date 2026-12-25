@@ -56,7 +56,7 @@ it('qua ngày lương mà chưa ghi: hỏi lương trước, chưa gợi ý chia
   open('2026-12-06', { txs: [], cash: 6 * M });
   expect(focus()).toBe('salary');
   expect(document.body.textContent).not.toMatch(/Chia lương/);
-  expect(document.querySelector('[data-until]')!.textContent).toMatch(/05\/01.*2\.000\.000đ/);
+  expect(document.querySelector('[data-until]')!.textContent).toMatch(/05\/01.*3\.000\.000đ/);
 });
 
 it('chia lương: sửa được, lưu chỉ là kế hoạch, hiện ở Hôm nay, bỏ được', () => {

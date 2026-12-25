@@ -41,8 +41,10 @@ it.each(cases)('ví $cash tr, thẻ $card tr, nhường $flex, có lịch $plan,
   for (const at of ['A', 'T']) expect(overUntil(d, day, buy(u.room + M, at))?.amount).toBe(M);
 });
 
-it('thẻ đến hạn sau ngày lương: không nói là thiếu tiền tới ngày lương', () => {
-  const u = untilPayday(make(6, 5, true, false), '2026-12-28');
-  expect(u.missing).toBe(4 * M);
-  expect(u.missingLate).toBe(4 * M);
+it('thẻ đến hạn sau ngày lương: lương đủ trả thì không báo thiếu; lương không đủ mới báo đúng phần thiếu', () => {
+  const d = make(6, 5, true, false);
+  expect(untilPayday(d, '2026-12-28')).toMatchObject({ missing: 0, missingLate: 0 });
+  // Lương 3tr, sau lương phải trả thẻ 5tr + cố định 1tr: giữ lại 3tr.
+  const low = { ...d, budgets: d.budgets.map((b) => ({ ...b, income: 3 * M })) };
+  expect(untilPayday(low, '2026-12-28').lateNeed).toBe(3 * M);
 });

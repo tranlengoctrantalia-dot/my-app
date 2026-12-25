@@ -59,7 +59,7 @@ it('thiếu tiền: dòng gây thiếu có sẵn nút; "Đã trả rồi" → "H
 
 it('trang Hôm nay hỏi hết nợ chưa trước; "Còn nợ" thì thôi hỏi, số giữ nguyên', () => {
   open([buy, paid]);
-  expect(document.querySelector('[data-focus="settled"]')!.textContent).toContain('hết nợ chưa?');
+  expect(document.querySelector('[data-focus="settled"]')!.textContent).toContain('Đã trả hết');
   fireEvent.click(document.querySelector('[data-focus="settled"] .btn')!);
   press('Còn nợ');
   expect(document.querySelector('[data-focus="settled"]')).toBeNull();
@@ -79,7 +79,7 @@ it('ghi trả thẻ ít hơn số app tính: lưu xong hỏi ngay; bỏ ngang th
 
 it('Gym chưa ghi: "Đã đóng" ghi đúng một khoản chi; đóng ít hơn thì thôi chừa phần còn lại', () => {
   open([buy, { ...paid, amount: 9 * M }], 20 * M);
-  fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent!.includes('Gym tháng 12: đã đóng chưa?'))!);
+  fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent!.includes('Đã đóng Gym tháng 12 chưa?'))!);
   const box = document.querySelector('[data-fixed-ask] input')!;
   fireEvent.focus(box);
   fireEvent.change(box, { target: { value: '400000' } });
@@ -91,7 +91,7 @@ it('Gym chưa ghi: "Đã đóng" ghi đúng một khoản chi; đóng ít hơn t
 
 it('"Tháng này không đóng": không ghi chi, có Hoàn tác trong Dòng tiền', () => {
   open([buy, { ...paid, amount: 9 * M }], 20 * M);
-  fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent!.includes('Gym tháng 12: đã đóng chưa?'))!);
+  fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent!.includes('Đã đóng Gym tháng 12 chưa?'))!);
   press('Tháng này không đóng');
   expect(data.transactions.some((t) => t.categoryId === 'gym')).toBe(false);
   flow();
