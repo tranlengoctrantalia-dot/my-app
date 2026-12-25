@@ -884,6 +884,9 @@ export const L = {
     emptyAdd: 'Ghi khoản đầu tiên',
     // Trên từng dòng giao dịch có chia tiền
     sharedTag: 'chia',
+    // Dòng người khác trả lại tiền
+    paidBack: '{name} trả lại',
+    paidBackN: '{n} khoản',
     mergeStart: 'Gộp trả góp',
     mergeHint: 'Chọn các khoản chuyển trả góp cùng lúc',
     mergeBar: 'Đã chọn {n} khoản · {amount}',
@@ -2949,6 +2952,8 @@ export const L = {
       {
         date: '2026-12-25',
         items: [
+          'Sổ chi: hiện luôn tiền người khác trả lại',
+          'Cập nhật số dư xong là thôi nhắc; nhập sao kê không trừ lại khoản đã có trong số dư',
           'Tiêu được tới ngày lương: chỉ trừ khoản phải trả trước ngày lương',
           'Có người cho tiền đóng một khoản (tiền học…): app hỏi một câu rồi thôi tính vào ngân sách',
           'Ngân sách: danh sách chỉ hiện phần mình, khoản ứng giùm gom riêng ở cuối',

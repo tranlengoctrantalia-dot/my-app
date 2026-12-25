@@ -6,7 +6,7 @@ import { getApiKey } from '../ai/key';
 import { todayISO } from '../domain/calc';
 import { importBatch } from '../domain/dedupe';
 import { aiSuggest } from '../ai/match';
-import { anchorOn, balanceCheck, matchRows, planImport, withImport, type Match, type Suggest } from '../domain/match';
+import { anchorOn, balanceCheck, checkedAccount, matchRows, planImport, withImport, type Match, type Suggest } from '../domain/match';
 import { dm, money, uid } from '../domain/format';
 import type { Transaction } from '../domain/types';
 import { useLookups, useStore } from '../store';
@@ -231,8 +231,8 @@ ${pdf.text}`;
   function save() {
     if (plan.add.length || plan.update.length) dispatch({ type: 'applyImport', accounts: [], add: plan.add, update: plan.update, seen: plan.seen });
     const acc = report && data.accounts.find((a) => a.id === report.accountId);
-    if (acc && report?.last && !report.noAnchor)
-      dispatch({ type: 'upsertAccount', account: { ...acc, checked: { date: report.last.date, bank: report.last.bank, app: report.last.app, from: report.from, at: Date.now() } } });
+    const checked = report && checkedAccount(data, plan, report);
+    if (checked) dispatch({ type: 'upsertAccount', account: checked });
     if (acc && report?.last && reanchor) dispatch({ type: 'setBalance', accountId: acc.id, balance: report.last.bank, date: report.last.date });
     // Chỉ ghi nhớ "lần đọc trước" khi đã lưu, để lần sau "Từ lần trước" không bỏ sót email chưa nhập.
     if (fromGmail.current) dispatch({ type: 'settings', patch: { gmailLastRead: todayISO() } });

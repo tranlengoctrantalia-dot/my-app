@@ -6,7 +6,8 @@ import { useLookups, useStore } from '../store';
 import { Empty, MoneyInput, PeriodPicker, Sheet, Info } from '../components/ui';
 import { CatBadge, Icon, catColor, catIcon } from '../components/icons';
 import { L } from '../labels';
-import { splitsOf } from '../domain/split';
+import { paidBackIn, type PaidBack } from '../domain/paidBack';
+import { personName, splitsOf } from '../domain/split';
 import { t as tr } from '../i18n';
 
 /** `date`: hiện thêm ngày (khi danh sách không chia theo ngày). */
@@ -87,6 +88,28 @@ export function TxRow({ t, onClick, date, picked, dim, share }: { t: Transaction
   );
 }
 
+/** Một lần người khác trả lại tiền: chỉ để xem, không tính vào thu / chi. */
+function PaidBackRow({ r, onClick, dim }: { r: PaidBack; onClick: () => void; dim?: boolean }) {
+  const { data } = useStore();
+  const { account } = useLookups();
+  return (
+    <li>
+      <button className={`tx${dim ? ' tx--dim' : ''}`} onClick={onClick} disabled={dim} data-paid-back>
+        <span className="shared-badge">
+          <Icon name="call_received" size={20} />
+        </span>
+        <span className="tx__main">
+          <span className="tx__title">{tr(L.tx.paidBack, { name: personName(data.settings, r.person) })}</span>
+          <span className="tx__meta">{[r.txs.length > 1 ? tr(L.tx.paidBackN, { n: r.txs.length }) : r.txs[0].merchant, account(r.accountId)?.name].filter(Boolean).join(' · ')}</span>
+        </span>
+        <span className="tx__amt">
+          <span className={r.amount > 0 ? 'pos' : ''}>{(r.amount > 0 ? '+' : '−') + money(Math.abs(r.amount))}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
 export function Transactions({ period, setPeriod, onEdit, onAdd }: { period: PeriodKey; setPeriod: (p: PeriodKey) => void; onEdit: (t: Transaction) => void; onAdd: () => void }) {
   const { data } = useStore();
   const [q, setQ] = useState('');
@@ -99,11 +122,19 @@ export function Transactions({ period, setPeriod, onEdit, onAdd }: { period: Per
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [data, period, q]);
 
+  const backs = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return paidBackIn(data, period).filter((r) => !needle || personName(data.settings, r.person).toLowerCase().includes(needle) || r.txs.some((t) => t.merchant.toLowerCase().includes(needle)));
+  }, [data, period, q]);
+  const [back, setBack] = useState<PaidBack | null>(null);
+
   const groups = useMemo(() => {
-    const m = new Map<string, Transaction[]>();
-    for (const t of txs) m.set(t.date, [...(m.get(t.date) ?? []), t]);
-    return [...m.entries()];
-  }, [txs]);
+    const m = new Map<string, { list: Transaction[]; backs: PaidBack[] }>();
+    const day = (d: string) => m.get(d) ?? m.set(d, { list: [], backs: [] }).get(d)!;
+    for (const t of txs) day(t.date).list.push(t);
+    for (const r of backs) day(r.date).backs.push(r);
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [txs, backs]);
 
   const covered = coveredTxs(data);
   const mine = txs.filter((t) => isSpending(t) && !t.cancelled && !covered.has(t.id)).reduce((a, t) => a + t.myShare, 0);
@@ -152,10 +183,13 @@ export function Transactions({ period, setPeriod, onEdit, onAdd }: { period: Per
           {L.tx.empty}
         </Empty>
       ) : (
-        groups.map(([date, list]) => (
+        groups.map(([date, { list, backs: got }]) => (
           <section key={date} className="day">
             <h3 className="day__head">{dayLabel(date, today)}</h3>
             <ul className="tx-list">
+              {got.map((r) => (
+                <PaidBackRow key={r.key} r={r} dim={picking} onClick={() => (r.txs.length > 1 ? setBack(r) : onEdit(r.txs[0]))} />
+              ))}
               {list.map((t) => (
                 <TxRow
                   key={t.id}
@@ -176,6 +210,23 @@ export function Transactions({ period, setPeriod, onEdit, onAdd }: { period: Per
             {L.tx.mergeNext}
           </button>
         </div>
+      )}
+      {back && (
+        <Sheet title={tr(L.tx.paidBack, { name: personName(data.settings, back.person) })} onClose={() => setBack(null)}>
+          <ul className="tx-list">
+            {back.txs.map((t) => (
+              <TxRow
+                key={t.id}
+                t={t}
+                date
+                onClick={() => {
+                  setBack(null);
+                  onEdit(t);
+                }}
+              />
+            ))}
+          </ul>
+        </Sheet>
       )}
       {merging && (
         <MergeInstallmentSheet

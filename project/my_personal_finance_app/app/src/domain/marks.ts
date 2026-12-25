@@ -229,6 +229,15 @@ export function accountState(data: AppData, accountId: string, today: ISODate): 
   return { state: accountMoves(data, accountId, today, m).length ? 'estimate' : 'confirmed', ...at };
 }
 
+/**
+ * Cần nhập lại số dư: mốc đã quá `STALE_DAYS` ngày. Vừa nhập mà còn chênh thì không nhắc nữa
+ * (phần chênh vẫn xem được ở chi tiết ví); khoản cùng ngày chưa rõ được đếm riêng (`openAsks`).
+ */
+export function needsBalance(data: AppData, accountId: string, today: ISODate): boolean {
+  const s = accountState(data, accountId, today);
+  return s.state === 'stale' || (s.state === 'open' && !!s.date && daysBetween(s.date, today) >= STALE_DAYS);
+}
+
 /* ---------- Tiền trả lại ---------- */
 
 const entryOf = (x: { person: string }, e: PaidEntry, r: { person: string; ts: number }) => x.person === r.person && e.ts === r.ts;

@@ -239,6 +239,15 @@ export function withImport(data: AppData, plan: ImportPlan, accounts: Account[] 
   };
 }
 
+/**
+ * Nguồn sau khi nhập, kèm kết quả đối chiếu với sao kê. Lấy từ dữ liệu SAU khi lưu: dùng bản trước đó
+ * sẽ xoá mất các khoản vừa chọn "đã có trong số dư" và ví bị trừ lần nữa.
+ */
+export function checkedAccount(data: AppData, plan: ImportPlan, report: BalanceReport, at = Date.now()): Account | undefined {
+  const acc = withImport(data, plan).accounts.find((a) => a.id === report.accountId);
+  return acc && report.last && !report.noAnchor ? { ...acc, checked: { date: report.last.date, bank: report.last.bank, app: report.last.app, from: report.from, at } } : undefined;
+}
+
 /* ---------- Dò lệch số dư theo sao kê ---------- */
 
 /** Một dòng sao kê có số dư: `effect` = tiền vào (+) / ra (−) của nguồn đó, `balance` = số dư sau giao dịch. */

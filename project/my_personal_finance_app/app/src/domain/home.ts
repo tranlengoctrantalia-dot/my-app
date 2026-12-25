@@ -11,7 +11,7 @@ import type { Cashflow, Flow, Shortage } from './cashflow';
 import { forecast } from './forecast';
 import { coverAsks, fixedAsks, settledAsks, type CoverAsk, type FixedAsk, type SettledAsk } from './monthly';
 import type { CardReserve } from './reserve';
-import { accountState, leftChecks, openAsks, outsideGuesses } from './marks';
+import { needsBalance, leftChecks, openAsks, outsideGuesses } from './marks';
 import { reallyShort, daysTo, salaryPlanOf, salaryWindow, type SalaryWindow } from './payday';
 import type { Account, AppData, ISODate, PeriodKey } from './types';
 
@@ -297,7 +297,7 @@ export function homeTodos(data: AppData, sp: Cashflow, today: ISODate, extra: Pa
       .map((p) => ({ kind: 'due' as const, card: r.card, amount: p.left, period: p.period, due: p.due, reserve: r })),
   );
   const asks = openAsks(data, today).length;
-  const accounts = data.accounts.filter((a) => a.kind !== 'credit' && ['open', 'stale'].includes(accountState(data, a.id, today).state)).map((a) => a.name);
+  const accounts = data.accounts.filter((a) => a.kind !== 'credit' && needsBalance(data, a.id, today)).map((a) => a.name);
   const confirm: Todo[] = asks || accounts.length ? [{ kind: 'confirm', asks, accounts }] : [];
   const cardLeft: Todo[] = [...new Map([...leftChecks(data), ...outsideGuesses(data)].map((x) => [`${x.cardId}:${x.period}`, x])).values()].flatMap((x) => {
     const card = data.accounts.find((a) => a.id === x.cardId);
