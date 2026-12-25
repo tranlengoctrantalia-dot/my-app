@@ -2880,9 +2880,11 @@ export const L = {
     gotIt: 'Hiểu rồi',
     releases: [
       {
-        // TASK-0021 Đợt 2: đổi ngày khi deploy.
-        date: '2026-12-14',
+        date: '2026-12-25',
         items: [
+          'Thẻ: ghi số còn phải trả ngân hàng báo, có lịch sử và hoàn tác',
+          'Mua được không: báo khi lấn quỹ đang khoá, mức mua tối đa',
+          'Ẩn số tiền: che cả ô nhập điền sẵn',
           'Hôm nay: tiền tiêu được tới ngày lương, chia lương, góp tiền dư cuối kỳ',
           'Thanh dưới mới: Hôm nay · Tiền · Kế hoạch · Khám phá (về màn cũ ở Cá nhân hoá)',
           'Mua được không: màn mới, thử dời kỳ góp mục tiêu',
