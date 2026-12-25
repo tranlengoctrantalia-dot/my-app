@@ -658,15 +658,67 @@ export function periodOwed(data: AppData, cardId: string, period: PeriodKey): nu
   return confirmed ?? statement(data, period, cardId).total;
 }
 
-/** Đánh dấu tay "đã trả xong" (bản cũ), hoặc nằm trong các kỳ người dùng xác nhận đã tất toán (`Account.history`). */
+/** Đánh dấu tay "đã trả xong" (bản cũ), hoặc nằm trong các kỳ người dùng xác nhận đã tất toán (`Account.history`),
+ * hoặc là kỳ góp có trước khi ghi thẻ trong app (`assumedSettled`). */
 export const markedSettled = (data: AppData, cardId: string, period: PeriodKey) =>
-  !!data.settings.cardSettled?.includes(`${cardId}:${period}`) || historySettled(data, cardId, period);
+  !!data.settings.cardSettled?.includes(`${cardId}:${period}`) || historySettled(data, cardId, period) || assumedSettled(data, cardId, period);
 
 /** Kỳ nằm trong phần lịch sử người dùng đã xác nhận tất toán. */
 export const historySettled = (data: AppData, cardId: string, period: PeriodKey) => {
   const h = data.accounts.find((a) => a.id === cardId)?.history;
   return !!h && period <= h.through;
 };
+
+/* ---------- Kỳ góp có trước khi ghi thẻ trong app ---------- */
+
+/** Mỗi thẻ: kỳ đầu tiên có giao dịch ghi trong app, và ngày ghi gần nhất của thẻ (gồm lần trả thẻ). */
+const cardSpan = perData((data) => {
+  const out = new Map<string, { first?: PeriodKey; last: ISODate }>();
+  for (const t of live(data)) {
+    for (const id of new Set([t.accountId, t.toAccountId])) {
+      if (!id) continue;
+      const s = out.get(id) ?? { last: '' };
+      if (t.date > s.last) s.last = t.date;
+      if (id === t.accountId) {
+        const p = stmtPeriodOf(data, t);
+        if (!s.first || p < s.first) s.first = p;
+      }
+      out.set(id, s);
+    }
+  }
+  return out;
+});
+
+/**
+ * Kỳ chỉ có tiền góp của khoản mua từ trước khi bắt đầu ghi thẻ này: lần trả hồi đó không nằm trong app nên coi như đã trả,
+ * để không ăn vào tiền trả các sao kê sau. Không đoán khi: thẻ chưa ghi giao dịch nào; chưa có ghi chép nào sau hạn kỳ đó
+ * (có thể còn nợ thật); người dùng đã nhập gì cho kỳ đó; hoặc đã bấm "Vẫn còn nợ" (`oldDue`). Không ghi gì vào dữ liệu.
+ */
+function assumedSettled(data: AppData, cardId: string, period: PeriodKey, ignoreFlag = false): boolean {
+  const span = cardSpan(data).get(cardId);
+  if (!span?.first || period >= span.first) return false;
+  const a = data.accounts.find((x) => x.id === cardId);
+  if (a?.kind !== 'credit' || (a.oldDue && !ignoreFlag)) return false;
+  if (a.confirmed?.[period] !== undefined || a.leftAt?.[period]?.length || (a.paidOutside?.[period] ?? 0) > 0) return false;
+  if (periodInfo(period, cardSettings(data, cardId)).due >= span.last) return false;
+  return !live(data).some((t) => t.toAccountId === cardId && t.source === `cardpay:${period}`);
+}
+
+/** Các kỳ đang coi như đã trả và tổng tiền. `ignoreFlag`: cả khi người dùng đã bấm "Vẫn còn nợ" (để hiện nút hoàn tác). */
+export function assumedPaid(data: AppData, cardId: string, ignoreFlag = false): { periods: PeriodKey[]; total: number } {
+  const periods: PeriodKey[] = [];
+  let total = 0;
+  const end = cardSpan(data).get(cardId)?.first;
+  if (end)
+    for (let p = firstCardPeriod(data, cardId, end); p < end; p = shiftPeriod(p, 1)) {
+      if (data.settings.cardSettled?.includes(`${cardId}:${p}`) || historySettled(data, cardId, p) || !assumedSettled(data, cardId, p, ignoreFlag)) continue;
+      const owed = periodOwed(data, cardId, p);
+      if (owed <= 0) continue;
+      periods.push(p);
+      total += owed;
+    }
+  return { periods, total };
+}
 
 /* ---------- Mốc "còn phải trả" (P0-11) ---------- */
 
@@ -767,7 +819,7 @@ function computeCardPayments(data: AppData, cardId: string): Paid {
     // (kỳ trước còn sớm hơn kỳ đầu tiên app thấy, trả trong 15 ngày sau hạn): bỏ qua, để khỏi báo nợ ít hơn thật.
     const prev = shiftPeriod(open, -1);
     const plus15 = new Date(Date.parse(periodInfo(prev, cs).due) + 15 * 86_400_000).toISOString().slice(0, 10);
-    const beforeApp = !tagged && prev < first && t.date <= plus15;
+    const beforeApp = !tagged && (prev < first || assumedSettled(data, cardId, prev)) && t.date <= plus15;
     // Trả trong hạn của kỳ trước mà kỳ đó đã đánh dấu trả xong / trả ngoài app: tiền này là tiền trả kỳ đó,
     // không tự thành tiền trả trước cho kỳ mới (tránh báo dư sai, Đợt 3d.2).
     // Phần lịch sử đã xác nhận (`history`) thì không áp dụng: lần trả người dùng bỏ chọn được chia như bình thường.

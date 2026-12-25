@@ -84,6 +84,8 @@ export interface Account {
    * Không tạo / sửa giao dịch, không đổi số dư ví, không đổi lịch trả góp. Xoá = hoàn tác.
    */
   history?: { through: PeriodKey; pays: string[]; at: ISODate };
+  /** Thẻ: người dùng báo các kỳ góp có trước khi ghi thẻ trong app vẫn còn nợ (mặc định coi như đã trả, xem `assumedPaid`). */
+  oldDue?: boolean;
   /** Thẻ: các dòng sao kê ngân hàng đã đọc theo kỳ (để mở lại đối soát). */
   stmtLines?: Record<PeriodKey, { date: ISODate; merchant: string; amount: number }[]>;
   /** Thẻ: số app tự tính lúc bắt đầu đối soát kỳ đó (để biết đã xử lý bao nhiêu). */

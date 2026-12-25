@@ -4,7 +4,7 @@
  */
 import { PeriodCheckSheet, diffText } from './PeriodCheck';
 import { useState } from 'react';
-import { cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, todayISO } from '../domain/calc';
+import { assumedPaid, cardSettings, incomeIn, monthOf, periodInfo, periodOf, statement, todayISO } from '../domain/calc';
 import { refundChecks, refundsOpen, refundState } from '../domain/refund';
 import { RefundSheet } from './Refund';
 import { dm, money, uid } from '../domain/format';
@@ -284,7 +284,7 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
   const checks = refundChecks(data, today);
   const refunds = [...refundsOpen(data), ...checks.filter((c) => c.arrived).map((c) => c.tx)];
   const toCheck = new Set(checks.map((c) => c.tx.id));
-  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0 || !!r.card.leftAt || !!r.card.history);
+  const shown = reserves.filter((r) => r.periods.length > 0 || r.card.spendCap || r.card.creditLimit || r.credit > 0 || Object.keys(r.card.paidOutside ?? {}).length > 0 || !!r.card.leftAt || !!r.card.history || assumedPaid(data, r.card.id, true).periods.length > 0);
   if (!shown.length) return null;
   return (
     <Card title={R.title} info={R.cardInfo}>
@@ -407,6 +407,7 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
               )}
               <details className="fold">
                 <summary>{R.details}</summary>
+                <OldDueRow card={r.card} />
                 {r.card.history && (
                   <>
                     <h3 className="section-title">
@@ -543,6 +544,34 @@ export function CardReserveCard({ reserves, onPay }: { reserves: CardReserve[]; 
       {receiving && <ReceiveSheet {...receiving} onClose={() => setReceiving(null)} />}
       {refunding && <RefundSheet tx={refunding} onClose={() => setRefunding(null)} />}
     </Card>
+  );
+}
+
+/** Kỳ góp có trước khi ghi thẻ trong app: coi như đã trả, còn nợ thật thì bấm lại. Không đổi ví, giao dịch, lịch góp. */
+function OldDueRow({ card }: { card: Account }) {
+  const { data, dispatch } = useStore();
+  const old = assumedPaid(data, card.id, true);
+  if (!old.periods.length) return null;
+  const { oldDue, ...rest } = card;
+  return (
+    <>
+      <h3 className="section-title">
+        {R.oldTitle}
+        <Info>{R.oldInfo}</Info>
+      </h3>
+      <ul className="plain-list">
+        <li className="owed-row">
+          <span>
+            <b>{t(oldDue ? R.oldOwed : R.oldPaid, { date: dm(periodInfo(old.periods.at(-1)!, cardSettings(data, card.id)).due) })}</b>
+            <small>{money(old.total)}</small>
+          </span>
+          <button className="chip" data-old-due onClick={() => dispatch({ type: 'upsertAccount', account: oldDue ? rest : { ...rest, oldDue: true } })}>
+            {oldDue ? R.undo : R.oldBtn}
+          </button>
+        </li>
+      </ul>
+      {!oldDue && <NewTip id="oldDue" target="[data-old-due]" />}
+    </>
   );
 }
 

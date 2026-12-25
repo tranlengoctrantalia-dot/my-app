@@ -42,11 +42,13 @@ function pay(id: string, date: string, amount: number): Transaction {
 }
 const card = (d: AppData) => d.accounts.find((a) => a.id === 'c')!;
 const setCard = (d: AppData, next: AppData['accounts'][number]) => ({ ...d, accounts: d.accounts.map((a) => (a.id === 'c' ? next : a)) });
+/** Người dùng báo kỳ góp trước khi ghi thẻ vẫn còn nợ (từ 25/12 mặc định coi như đã trả, xem oldInstall.test.ts). */
+const owes = (d: AppData) => setCard(d, { ...card(d), oldDue: true });
 const left = (d: AppData, p: string) => periodLeft(d, 'c', p);
 
 describe('P0 Kỳ cũ đã tất toán ở ngân hàng', () => {
-  it('trả góp trước khi dùng app ăn tiền trả → báo quá hạn ảo (hiện trạng)', () => {
-    const d = base();
+  it('trả góp trước khi dùng app ăn tiền trả → báo quá hạn ảo (khi bấm "Vẫn còn nợ")', () => {
+    const d = owes(base());
     expect(cardReserve(d, card(d), TODAY).overdueLeft).toBeGreaterThan(0);
   });
 
@@ -99,7 +101,7 @@ describe('P0 Kỳ cũ đã tất toán ở ngân hàng', () => {
   });
 
   it('không tự xoá nợ cũ khi chưa xác nhận', () => {
-    const d = base();
+    const d = owes(base());
     expect(card(d).history).toBeUndefined();
     expect(cardReserve(d, card(d), TODAY).overdueLeft).toBeGreaterThan(0);
   });
@@ -185,7 +187,7 @@ describe('P1 Tiền để riêng và loại thiếu tiền', () => {
     // Đã duyệt, dự kiến 20/12 → tính vào dòng tiền: hết thiếu ngày 25/12.
     d.transactions = d.transactions.map((t) => (t.id === 'r' ? { ...t, refund: { ...t.refund!, approved: TODAY } } : t));
     expect(cashflow(d, TODAY).shortage).toBeUndefined();
-    const now = shortKind(cashflow(base(0), TODAY), moneyAside(base(0), TODAY))!;
+    const now = shortKind(cashflow(owes(base(0)), TODAY), moneyAside(owes(base(0)), TODAY))!;
     expect(now.kind).toBe('now');
   });
 });

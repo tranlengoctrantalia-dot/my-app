@@ -92,3 +92,19 @@ it('nhập 0đ khác với để trống', () => {
   expect(left()).toBe(0);
   expect(data.accounts[1].leftAt![P]).toHaveLength(2);
 });
+
+it('kỳ góp có trước khi ghi thẻ: coi như đã trả; "Vẫn còn nợ" rồi Hoàn tác, giao dịch và ví không đổi', () => {
+  open({ installments: [{ id: 'i', name: 'Máy cũ', monthly: M, firstPeriod: '2026-10', months: 6, accountId: 'T', categoryId: 'other' }] as AppData['installments'] });
+  nav('Tiền');
+  const before = data.transactions;
+  fireEvent.click(screen.getByText('Thẻ & Trả góp'));
+  // Kỳ 10 và 11 (hạn 25/10, 25/11): app ghi thẻ từ 20/11, chỉ kỳ 10 đã qua hạn khi có ghi chép.
+  expect(periodLeft(data, 'T', '2026-10')).toBe(0);
+  expect(screen.getByText('Coi như đã trả tới kỳ hạn 25/10')).toBeTruthy();
+  press('Vẫn còn nợ');
+  expect(periodLeft(data, 'T', '2026-10')).toBe(M);
+  fireEvent.click(document.querySelector('[data-old-due]')!);
+  expect(periodLeft(data, 'T', '2026-10')).toBe(0);
+  expect(data.accounts.find((a) => a.id === 'T')).not.toHaveProperty('oldDue');
+  expect(data.transactions).toEqual(before);
+});

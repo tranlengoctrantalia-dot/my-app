@@ -2823,6 +2823,11 @@ export const L = {
     historyNoPays: 'Không có lần trả nào trong app',
     historySave: 'Xác nhận',
     historyLine: 'Đã tất toán tới kỳ hạn {date}',
+    oldTitle: 'Góp từ trước khi ghi thẻ',
+    oldInfo: 'Các kỳ góp trước giao dịch đầu tiên của thẻ trong app, đã qua hạn: coi như đã trả, vì lần trả hồi đó không ghi trong app. Còn nợ thật thì bấm Vẫn còn nợ. Ví, giao dịch, lịch góp giữ nguyên.',
+    oldPaid: 'Coi như đã trả tới kỳ hạn {date}',
+    oldOwed: 'Đang tính còn nợ tới kỳ hạn {date}',
+    oldBtn: 'Vẫn còn nợ',
     stmtDiff: 'Chênh lệch với app {amount}',
     stmtDiffInfo: 'Số ngân hàng khác số app tính từ giao dịch. App dùng số ngân hàng; giao dịch gốc giữ nguyên. Mở sao kê kỳ này để dò từng dòng.',
     undo: 'Hoàn tác',
@@ -2882,6 +2887,7 @@ export const L = {
       {
         date: '2026-12-25',
         items: [
+          'Thẻ: kỳ góp cũ từ trước khi dùng app coi như đã trả, hết báo quá hạn nhầm',
           'Thẻ: ghi số còn phải trả ngân hàng báo, có lịch sử và hoàn tác',
           'Mua được không: báo khi lấn quỹ đang khoá, mức mua tối đa',
           'Ẩn số tiền: che cả ô nhập điền sẵn',
@@ -2941,6 +2947,7 @@ export const L = {
       },
     ],
     tips: {
+      oldDue: { title: 'Mới: kỳ góp cũ', text: 'App coi như đã trả. Còn nợ thật thì bấm đây.' },
       nav2: { title: 'Mới: ô Tiền', text: 'Ví, thẻ phải trả, Sổ chi, công nợ, hoàn tiền nằm ở đây. Báo cáo ở Khám phá.' },
       goalPlan: { title: 'Mới: Lịch góp', text: 'Đặt số góp mỗi tháng để biết ngày đạt mục tiêu.' },
       quickUpdate: { title: 'Mới: Cập nhật nhanh', text: 'Nhập số thật của các ví, thẻ, mục tiêu một lượt. Ô trống giữ số cũ.' },
