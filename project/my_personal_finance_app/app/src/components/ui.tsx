@@ -4,6 +4,7 @@ import { shiftPeriod } from '../domain/calc';
 import { Art, Icon, type IconName } from './icons';
 import { lockScroll } from '../viewport';
 import type { PeriodKey } from '../domain/types';
+import { isHidden } from '../privacy';
 import { L } from '../labels';
 
 export function Card({ title, action, children, tone, info }: { title?: ReactNode; action?: ReactNode; children: ReactNode; tone?: 'accent'; info?: ReactNode }) {
@@ -61,7 +62,7 @@ export function PeriodPicker({
   );
 }
 
-/** Ô nhập tiền có dấu chấm ngăn cách hàng nghìn. */
+/** Ô nhập tiền có dấu chấm ngăn cách hàng nghìn. Đang ẩn số tiền: số app điền sẵn bị che tới khi chạm vào hoặc gõ, số đang gõ thì luôn thấy. */
 export function MoneyInput({
   value,
   onChange,
@@ -72,6 +73,8 @@ export function MoneyInput({
   'value' | 'onChange'
 >) {
   const [text, setText] = useState(value ? plain(value) : '');
+  const [touched, setTouched] = useState(false);
+  const veiled = isHidden() && !touched && !!value;
   useEffect(() => {
     if (parseMoney(text) !== value) setText(value ? plain(value) : '');
   }, [value]);
@@ -80,8 +83,10 @@ export function MoneyInput({
       <input
         {...rest}
         inputMode={allowNegative ? 'text' : 'numeric'}
-        value={text}
+        value={veiled ? L.privacy.mask : text}
+        onPointerDown={() => setTouched(true)}
         onChange={(e) => {
+          setTouched(true);
           let n = parseMoney(e.target.value);
           if (!allowNegative) n = Math.abs(n);
           setText(e.target.value.trim() === '-' ? '-' : n ? plain(n) : '');

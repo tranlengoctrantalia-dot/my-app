@@ -21,6 +21,10 @@ export function moneyShort(n: number) {
   return `${sign}${Math.round(a)}đ`;
 }
 
+/** Che số tiền nằm trong một đoạn chữ có sẵn (câu trả lời của trợ lý). Không ẩn thì để nguyên. */
+export const maskText = (s: string) =>
+  masked ? s.replace(/[-−]?\d{1,3}(?:[.,]\d{3})+\s?(?:đ|₫|VND|đồng)?|[-−]?\d+(?:[.,]\d+)?\s?(?:đ|₫|VND|đồng|k|tr|triệu|tỷ|nghìn|ngàn)(?!\p{L})/giu, `${L.privacy.mask}đ`) : s;
+
 /** Đọc số người dùng gõ: bỏ mọi ký tự không phải số / dấu trừ. */
 export function parseMoney(s: string): number {
   const neg = s.trim().startsWith('-');

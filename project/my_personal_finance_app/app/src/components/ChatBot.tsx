@@ -4,6 +4,7 @@ import { AiError } from '../ai/extract';
 import { getApiKey } from '../ai/key';
 import { todayISO } from '../domain/calc';
 import { useStore } from '../store';
+import { maskText } from '../domain/format';
 import { L } from '../labels';
 import { Sheet } from './ui';
 
@@ -134,13 +135,13 @@ export function ChatSheet({ onClose }: { onClose: () => void }) {
         )}
         {msgs.map((m, i) => (
           <div key={i} className={`bot-msg bot-msg--${m.role}`}>
-            {m.role === 'ai' ? <MiniMarkdown text={m.text} /> : m.text}
+            {m.role === 'ai' ? <MiniMarkdown text={maskText(m.text)} /> : m.text}
           </div>
         ))}
         {busy &&
           (partial ? (
             <div className="bot-msg bot-msg--ai">
-              <MiniMarkdown text={partial} />
+              <MiniMarkdown text={maskText(partial)} />
             </div>
           ) : (
             <div className="bot-msg bot-msg--ai bot-msg--busy">{status}</div>

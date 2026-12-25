@@ -24,11 +24,23 @@ interface Row {
   app?: number;
 }
 
-/** Ô tiền phân biệt "để trống" (giữ số cũ) với số 0 (ví đã hết tiền). */
+/** Ô tiền phân biệt "để trống" (giữ số cũ) với số 0 (ví đã hết tiền). Đang ẩn số tiền: số app điền thì che, số tự gõ thì thấy. */
 export function Cell({ label, value, placeholder, onChange }: { label: string; value?: number; placeholder: string; onChange: (n?: number) => void }) {
+  const [typed, setTyped] = useState<number>();
+  const shown = value === undefined ? '' : value === 0 ? '0' : plain(value);
   return (
     <div className="money-input">
-      <input aria-label={label} inputMode="numeric" placeholder={placeholder} value={value === undefined ? '' : value === 0 ? '0' : plain(value)} onChange={(e) => onChange(/\d/.test(e.target.value) ? Math.abs(parseMoney(e.target.value)) : undefined)} />
+      <input
+        aria-label={label}
+        inputMode="numeric"
+        placeholder={placeholder}
+        value={isHidden() && value !== undefined && value !== typed ? L.privacy.mask : shown}
+        onChange={(e) => {
+          const n = /\d/.test(e.target.value) ? Math.abs(parseMoney(e.target.value)) : undefined;
+          setTyped(n);
+          onChange(n);
+        }}
+      />
       <span>{L.common.currency}</span>
     </div>
   );
@@ -99,7 +111,7 @@ export function QuickUpdateSheet({ onClose, only }: { onClose: () => void; only?
                 <b>{r.label}</b>
                 {r.sub && <small>{r.sub}</small>}
               </span>
-              <Cell label={r.label} value={isHidden() && v === r.app ? undefined : v} placeholder={r.app === undefined ? Q.empty : isHidden() ? L.privacy.mask : plain(r.app) || '0'} onChange={(n) => set(r.key, n)} />
+              <Cell label={r.label} value={v} placeholder={r.app === undefined ? Q.empty : isHidden() ? L.privacy.mask : plain(r.app) || '0'} onChange={(n) => set(r.key, n)} />
               <button
                 type="button"
                 className="quick__ok"

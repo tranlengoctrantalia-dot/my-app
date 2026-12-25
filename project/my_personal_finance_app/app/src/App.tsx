@@ -120,6 +120,7 @@ function Main() {
   // Nhắc nhở: kiểm tra mỗi khi dữ liệu đổi / quay lại app, và hẹn giờ cho lời nhắc buổi tối nếu app đang mở.
   useEffect(() => {
     void runReminders(data);
+    // Bật / tắt ẩn số thì ghi lại: câu nhắc lúc app đóng có số tiền soạn sẵn.
     void saveBackgroundState(data);
     const h = data.settings.reminders?.dailyHour;
     if (h === undefined) return;
@@ -129,7 +130,7 @@ function Main() {
     if (wait <= 0) return;
     const id = setTimeout(() => void runReminders(data), wait);
     return () => clearTimeout(id);
-  }, [data]);
+  }, [data, hidden]);
   useEffect(() => {
     const onShow = () => document.visibilityState === 'visible' && void runReminders(dataRef.current);
     document.addEventListener('visibilitychange', onShow);

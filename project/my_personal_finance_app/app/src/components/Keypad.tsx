@@ -2,8 +2,8 @@
  * Bàn phím số trong app (TASK-0021 Đợt 3b): iOS không tự bật bàn phím khi mở form, nên số tiền nhập bằng bàn phím này.
  * 50.000đ = 5 · 0 · 000 (ba lần bấm). Có nút dùng bàn phím máy và nút đóng.
  */
-import type { Dispatch, ReactNode, SetStateAction } from 'react';
-import { money } from '../domain/format';
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { money, plain } from '../domain/format';
 import { MoneyInput } from './ui';
 import { Icon } from './icons';
 import { L } from '../labels';
@@ -12,7 +12,7 @@ import { pressKey } from '../domain/keypad';
 const K = L.keypad;
 export { pressKey };
 
-/** Số tiền to. Chạm để mở lại bàn phím; đang dùng bàn phím máy thì là ô nhập thường. */
+/** Số tiền to. Chạm để mở lại bàn phím; đang dùng bàn phím máy thì là ô nhập thường. Đang ẩn số tiền: chỉ che số có sẵn lúc mở, số đang gõ thì thấy. */
 export function AmountDisplay({
   value,
   onChange,
@@ -28,13 +28,14 @@ export function AmountDisplay({
   className?: string;
   autoFocus?: boolean;
 }) {
+  const [first] = useState(value);
   return (
     <div className={`amount-xl ${className}`}>
       {system ? (
         <MoneyInput value={value} onChange={onChange} autoFocus={autoFocus} placeholder="0" aria-label={K.amount} />
       ) : (
         <button type="button" className={`amount-xl__show ${value ? '' : 'amount-xl__show--empty'}`} onClick={onTap} aria-label={K.amount}>
-          {money(value)}
+          {value === first && value ? money(value) : `${plain(value)}đ`}
         </button>
       )}
     </div>
