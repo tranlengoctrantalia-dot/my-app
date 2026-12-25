@@ -25,6 +25,9 @@ export function toggleHidden() {
   listeners.forEach((f) => f());
 }
 
+/** Đang ẩn số tiền không (cho chỗ không dùng `money`, vd. chữ mờ trong ô nhập). */
+export const isHidden = () => hidden;
+
 /** Dùng ở gốc app để cả cây vẽ lại khi bật / tắt. */
 export const useHidden = () =>
   useSyncExternalStore(

@@ -6,6 +6,7 @@ import type { Counterparty, Transaction, TxSplit } from '../domain/types';
 import { useStore } from '../store';
 import { payOldestFirst, personName, receiptsOf, received, setPaid, splitsOf, undoReceipt, type Receipt } from '../domain/split';
 import { Card, Empty, MoneyInput, Sheet, Info } from '../components/ui';
+import { ReceiptFix } from '../components/BalanceCheck';
 import { LoanForm } from '../components/LoanForm';
 import { NewTip } from '../components/WhatsNew';
 import { Icon } from '../components/icons';
@@ -41,9 +42,38 @@ function MonthHead({ p, amount, tone }: { p: string; amount?: number; tone?: str
 /** Phần của một người trong một khoản. */
 const partOf = (tx: Transaction, who: Counterparty) => splitsOf(tx).find((x) => x.person === who);
 
+/** Ghi ví nhận cho lần trả `ts` (TASK-0023). */
+const toWallet = (x: TxSplit, ts: number, to?: string): TxSplit => (to ? { ...x, log: x.log?.map((e) => (e.ts === ts ? { ...e, to } : e)) } : x);
+
+/** Ngày nhận + ví nhận của một lần trả lại. */
+function ReceiveWhere({ date, setDate, to, setTo }: { date: string; setDate: (d: string) => void; to: string; setTo: (id: string) => void }) {
+  const { data } = useStore();
+  const wallets = data.accounts.filter((a) => a.kind !== 'credit');
+  return (
+    <div className="receive-where">
+      <label className="field">
+        <span>{L.split.receiveDate}</span>
+        <input type="date" value={date} max={todayISO()} onChange={(e) => e.target.value && setDate(e.target.value)} />
+      </label>
+      {wallets.length > 0 && (
+        <label className="field">
+          <span>{L.split.receiveInto}</span>
+          <select value={to} onChange={(e) => setTo(e.target.value)}>
+            {wallets.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
 /** Ghi lại số tiền một người đã trả cho một khoản (lưu luôn ở dạng chia nhiều người); phần chênh tính là nhận hôm nay. */
-function withPaid(tx: Transaction, who: Counterparty, paid: number, ts = Date.now()): Transaction {
-  const splits: TxSplit[] = splitsOf(tx).map((x) => (x.person === who ? setPaid(x, paid, todayISO(), ts) : x));
+function withPaid(tx: Transaction, who: Counterparty, paid: number, ts = Date.now(), date = todayISO(), to?: string): Transaction {
+  const splits: TxSplit[] = splitsOf(tx).map((x) => (x.person === who ? toWallet(setPaid(x, paid, date, ts), ts, to) : x));
   return { ...tx, splits, counterparty: undefined, reimbursed: 0 };
 }
 
@@ -305,9 +335,11 @@ export function Split() {
 }
 
 function ReimburseForm({ tx, who, onClose }: { tx: Transaction; who: Counterparty; onClose: () => void }) {
-  const { dispatch } = useStore();
+  const { data, dispatch } = useStore();
   const part = partOf(tx, who);
   const owed = part?.amount ?? 0;
+  const [date, setDate] = useState(todayISO());
+  const [to, setTo] = useState(repayAccount(data, tx));
   const [value, setValue] = useState(part ? received(part) : 0);
   return (
     <Sheet title={tx.merchant} onClose={onClose}>
@@ -315,7 +347,7 @@ function ReimburseForm({ tx, who, onClose }: { tx: Transaction; who: Counterpart
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
-          dispatch({ type: 'upsertTx', tx: withPaid(tx, who, value) });
+          dispatch({ type: 'upsertTx', tx: withPaid(tx, who, value, Date.now(), date, value > (part ? received(part) : 0) ? to : undefined) });
           onClose();
         }}
       >
@@ -327,6 +359,7 @@ function ReimburseForm({ tx, who, onClose }: { tx: Transaction; who: Counterpart
           <MoneyInput value={value} onChange={setValue} autoFocus={!isTouch} />
         </label>
         {value > owed && <p className="hint">{t(L.split.overHint, { amount: money(value - owed) })}</p>}
+        {value > (part ? received(part) : 0) && <ReceiveWhere date={date} setDate={setDate} to={to} setTo={setTo} />}
         <div className="chips">
           <button type="button" className="chip" onClick={() => setValue(owed)}>
             {L.split.payFull}
@@ -349,7 +382,9 @@ function ReimburseForm({ tx, who, onClose }: { tx: Transaction; who: Counterpart
 function ReceiveForm({ txs, who, onClose }: { txs: Transaction[]; who: Counterparty; onClose: () => void }) {
   const { data, dispatch } = useStore();
   const [value, setValue] = useState(0);
-  const r = value > 0 ? payOldestFirst(txs, who, value, todayISO()) : undefined;
+  const [date, setDate] = useState(todayISO());
+  const [to, setTo] = useState(txs.length ? repayAccount(data, [...txs].sort((a, b) => a.date.localeCompare(b.date))[0]) : '');
+  const r = value > 0 ? payOldestFirst(txs, who, value, date) : undefined;
   const preview =
     r &&
     [
@@ -370,7 +405,9 @@ function ReceiveForm({ txs, who, onClose }: { txs: Transaction[]; who: Counterpa
         onSubmit={(e) => {
           e.preventDefault();
           if (!r) return;
-          for (const tx of r.txs) dispatch({ type: 'upsertTx', tx });
+          const before = new Map(txs.map((x) => [x.id, partOf(x, who)?.log?.length ?? 0]));
+          for (const tx of r.txs)
+            dispatch({ type: 'upsertTx', tx: { ...tx, splits: tx.splits?.map((x) => (x.person === who && to ? { ...x, log: x.log?.map((e, i) => (i >= before.get(tx.id)! ? { ...e, to } : e)) } : x)) } });
           onClose();
         }}
       >
@@ -381,6 +418,7 @@ function ReceiveForm({ txs, who, onClose }: { txs: Transaction[]; who: Counterpa
           </span>
           <MoneyInput value={value} onChange={setValue} autoFocus={!isTouch} />
         </label>
+        <ReceiveWhere date={date} setDate={setDate} to={to} setTo={setTo} />
         {preview && <p className="hint">{preview}</p>}
         <button className="btn btn--primary btn--block" type="submit" disabled={!r}>
           {L.split.receiveSave}
@@ -398,7 +436,9 @@ const hm = (ts: number) => {
 /** Một lần nhận tiền: chạm mở ngay bên dưới (trả cho những khoản nào); xoá thì các khoản quay về như trước, ví trừ lại. */
 function ReceiptRow({ r, person, showName, txs }: { r: Receipt; person: Counterparty; showName: boolean; txs: Transaction[] }) {
   const { data, dispatch } = useStore();
-  const wallet = data.accounts.find((a) => a.id === repayAccount(data, r.items[0].tx))?.name ?? '';
+  const entry = partOf(r.items[0].tx, person)?.log?.find((e) => e.ts === r.ts);
+  const walletId = data.accounts.some((a) => a.id === entry?.to) ? entry!.to! : repayAccount(data, r.items[0].tx);
+  const wallet = data.accounts.find((a) => a.id === walletId)?.name ?? '';
   function remove() {
     if (
       !confirm(
@@ -441,6 +481,7 @@ function ReceiptRow({ r, person, showName, txs }: { r: Receipt; person: Counterp
             </li>
           ))}
         </ul>
+        <ReceiptFix person={person} ts={r.ts} date={r.date} accountId={walletId} />
         <button className="btn btn--danger-ghost btn--block" onClick={remove}>
           {L.split.historyUndo}
         </button>

@@ -11,6 +11,8 @@ import { CardStatement } from './screens/CardStatement';
 import { Split } from './screens/Split';
 import { Plan } from './screens/Plan';
 import { Me } from './screens/Me';
+import { AskRow } from './components/BalanceCheck';
+import { openAsks } from './domain/marks';
 import { LoanForm } from './components/LoanForm';
 import { dailyDue, runReminders, saveBackgroundState } from './remind';
 import { toggleHidden, useHidden } from './privacy';
@@ -136,6 +138,16 @@ function Main() {
     if (saved.instCategoryId) dispatch({ type: 'deleteCategory', id: saved.instCategoryId });
     if (saved.txId) dispatch({ type: 'deleteTx', id: saved.txId });
     setSaved(null);
+  };
+  // Khoản vừa ghi cùng ngày nhập số dư: hỏi ngay một câu, bỏ qua thì vẫn nằm ở Ví của bạn (TASK-0023).
+  const asks = openAsks(data, todayISO());
+  const askIds = useRef<Set<string> | null>(null);
+  if (!askIds.current) askIds.current = new Set(asks.map((a) => `${a.accountId}:${a.key}`));
+  const [, redraw] = useState(0);
+  const newAsk = asks.find((a) => !askIds.current!.has(`${a.accountId}:${a.key}`));
+  const skipAsk = () => {
+    asks.forEach((a) => askIds.current!.add(`${a.accountId}:${a.key}`));
+    redraw((n) => n + 1);
   };
   const [importing, setImporting] = useState(false);
   const [settingsSection, setSettingsSection] = useState<Section>();
@@ -309,6 +321,14 @@ function Main() {
         />
       )}
       {buyFill && <TxForm fill={buyFill} onSaved={setSaved} onClose={() => setBuyFill(null)} />}
+      {newAsk && !saved && !form && (
+        <div className="ask-pop" role="status">
+          <AskRow ask={newAsk} />
+          <button className="icon-btn" aria-label={L.common.close} onClick={skipAsk}>
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+      )}
       {saved && (
         <div className="toast" role="status">
           <span>{saved.label}</span>

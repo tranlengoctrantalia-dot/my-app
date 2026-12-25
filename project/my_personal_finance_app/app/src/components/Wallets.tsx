@@ -4,13 +4,15 @@ import { accountBalance, accountMoves, netWorth, staleAnchor, type Move } from '
 import { personName } from '../domain/split';
 import { NewTip } from './WhatsNew';
 import { dm, money } from '../domain/format';
-import type { Account } from '../domain/types';
+import type { Account, FigureCheck } from '../domain/types';
 import { useStore } from '../store';
 import { L } from '../labels';
 import { t } from '../i18n';
 import { Art, Icon } from './icons';
 import { accountKinds } from './Manage';
-import { MoneyInput, Sheet } from './ui';
+import { AskList, GapRow, MarkHistory, StateTag } from './BalanceCheck';
+import { QuickUpdateSheet } from './QuickUpdate';
+import { Sheet } from './ui';
 
 const W = L.wallet;
 
@@ -24,7 +26,7 @@ export function WalletSheet({ onClose, onTransfer }: { onClose: () => void; onTr
   const kindIcon = (kind: string) => accountKinds.find((k) => k.id === kind)?.icon ?? 'money';
   const stale = data.accounts.filter((a) => staleAnchor(data, a.id));
 
-  if (editing) return <BalancesSheet onClose={tracking ? () => setEditing(false) : onClose} />;
+  if (editing) return <QuickUpdateSheet onClose={tracking ? () => setEditing(false) : onClose} />;
   if (viewing) return <AccountLedger account={viewing} onClose={() => setViewing(null)} />;
 
   return (
@@ -44,13 +46,17 @@ export function WalletSheet({ onClose, onTransfer }: { onClose: () => void; onTr
                   <span className="mini-icon">
                     <Art name={kindIcon(a.kind)} size={24} />
                   </span>
-                  <span className="wallet__name">{a.name}</span>
+                  <span className="wallet__name">
+                    {a.name}
+                    <StateTag accountId={a.id} />
+                  </span>
                   <span className={!set ? 'muted' : b < 0 ? 'neg' : ''}>{!set ? W.notSet : b < 0 ? t(W.debt, { amount: money(-b) }) : money(b)}</span>
                 </button>
               </li>
             );
           })}
         </ul>
+        <AskList />
         {stale.length > 0 && (
           <button className="tip" onClick={() => setEditing(true)}>
             <Icon name="warning" size={22} />
@@ -58,60 +64,41 @@ export function WalletSheet({ onClose, onTransfer }: { onClose: () => void; onTr
             <Icon name="right" size={18} />
           </button>
         )}
-        <button className="btn btn--block" onClick={() => setEditing(true)}>
+        <LastReview />
+        <button className="btn btn--block" data-quick-update onClick={() => setEditing(true)}>
           {W.edit}
         </button>
         <button className="btn btn--primary btn--block" onClick={onTransfer}>
           <Icon name="swap_horiz" size={18} /> {W.transfer}
         </button>
+        <NewTip id="quickUpdate" target="[data-quick-update]" />
       </div>
     </Sheet>
   );
 }
 
-/** Nhập số dư hiện tại của tất cả nguồn một lượt. Thẻ tín dụng nhập số đang nợ. */
-function BalancesSheet({ onClose }: { onClose: () => void }) {
+/** Lượt cập nhật gần nhất: số mục tiêu / công nợ còn lệch, hoàn tác cả lượt. */
+function LastReview() {
   const { data, dispatch } = useStore();
-  const [values, setValues] = useState<Record<string, number | undefined>>(() =>
-    Object.fromEntries(
-      data.accounts.map((a) => {
-        if (a.balanceAdjust === undefined) return [a.id, undefined];
-        const b = accountBalance(data, a.id);
-        return [a.id, a.kind === 'credit' ? -b : b];
-      }),
-    ),
-  );
-
+  const r = data.reviews?.[0];
+  if (!r) return null;
+  const off = r.checks.filter((c) => c.amount !== c.app);
+  const name = (c: FigureCheck) =>
+    c.kind === 'goal' ? t(L.quickUpdate.checkGoal, { name: data.goals?.find((g) => g.id === c.ref)?.name ?? '' }) : t(c.kind === 'owed' ? L.quickUpdate.owed : L.quickUpdate.owe, { name: personName(data.settings, c.ref) });
   return (
-    <Sheet title={W.sheetTitle} info={W.sheetHint} onClose={onClose}>
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          for (const a of data.accounts) {
-            const v = values[a.id];
-            dispatch({ type: 'setBalance', accountId: a.id, balance: v === undefined ? undefined : a.kind === 'credit' ? -v : v });
-          }
-          onClose();
-        }}
-      >
-        {data.accounts.map((a) => (
-          <label key={a.id} className="field">
-            <span>
-              {a.name} · {a.kind === 'credit' ? W.debtLabel : W.balanceLabel}
-            </span>
-            <MoneyInput
-              value={values[a.id] ?? 0}
-              placeholder={W.leaveEmpty}
-              onChange={(n) => setValues((v) => ({ ...v, [a.id]: n || n === 0 ? n : undefined }))}
-            />
-          </label>
+    <div className="review">
+      <span>
+        <small className="muted">{t(L.quickUpdate.last, { date: dm(r.date) })}</small>
+        {off.map((c) => (
+          <small key={`${c.kind}:${c.ref}`}>
+            {name(c)}: {t(L.quickUpdate.checkDiff, { amount: money(c.amount), app: money(c.app) })}
+          </small>
         ))}
-        <button className="btn btn--primary btn--block" type="submit">
-          {W.save}
-        </button>
-      </form>
-    </Sheet>
+      </span>
+      <button type="button" className="link" onClick={() => confirm(t(L.quickUpdate.undoConfirm, { date: dm(r.date) })) && dispatch({ type: 'undoReview', id: r.id })}>
+        {L.quickUpdate.undo}
+      </button>
+    </div>
   );
 }
 
@@ -135,13 +122,24 @@ function groupMoves(moves: Move[]): Move[][] {
   return out;
 }
 
-function AccountLedger({ account, onClose }: { account: Account; onClose: () => void }) {
-  const { data } = useStore();
+function AccountLedger({ account: opened, onClose }: { account: Account; onClose: () => void }) {
+  const { data, dispatch } = useStore();
+  const [updating, setUpdating] = useState(false);
+  const account = data.accounts.find((a) => a.id === opened.id) ?? opened;
   const since = account.balanceAt;
   const moves = accountMoves(data, account.id, undefined, since);
   const start = since ? since.amount : (account.balanceAdjust ?? 0);
+  if (updating) return <QuickUpdateSheet only={account.id} onClose={() => setUpdating(false)} />;
   return (
     <Sheet title={account.name} onClose={onClose}>
+      <div className="ledger-top">
+        <StateTag accountId={account.id} />
+        <button type="button" className="link" onClick={() => setUpdating(true)}>
+          {W.enter}
+        </button>
+      </div>
+      <GapRow accountId={account.id} />
+      <AskList accountId={account.id} />
       <dl className="ledger ledger--sheet">
         <div className="ledger__subtotal">
           <dt>{since ? t(W.ledgerStart, { date: dm(since.date) }) : W.ledgerStartOld}</dt>
@@ -180,6 +178,20 @@ function AccountLedger({ account, onClose }: { account: Account; onClose: () => 
         </div>
       </dl>
       {!moves.length && <p className="hint">{W.ledgerEmpty}</p>}
+      <MarkHistory accountId={account.id} />
+      {account.balanceAdjust !== undefined && (
+        <button
+          type="button"
+          className="link ledger-stop"
+          onClick={() => {
+            if (!confirm(t(W.stopConfirm, { name: account.name }))) return;
+            dispatch({ type: 'setBalance', accountId: account.id, balance: undefined });
+            onClose();
+          }}
+        >
+          {W.stop}
+        </button>
+      )}
       <NewTip id="receiptGroup" target=".sheet [data-tour='receipt-group']" />
     </Sheet>
   );

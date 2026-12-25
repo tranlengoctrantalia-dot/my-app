@@ -3,7 +3,7 @@
  * Phần chênh giữa số app tính và số xác nhận để riêng: không tạo giao dịch, không vào thu / chi.
  * Hàm thuần: trả dữ liệu mới, không sửa `data`.
  */
-import { accountMoves, adjustFor, balanceAnchor, cardPayments, isIncome, live, markedSettled, pendingMoves, periodLeft, receiptKey, sum, type Move } from './calc';
+import { accountMoves, adjustFor, balanceAnchor, cardPayments, isIncome, live, markedSettled, pendingMoves, periodLeft, periodOwed, receiptKey, sum, type Move } from './calc';
 import { uid } from './format';
 import { repaidTwice } from './match';
 import { splitsOf } from './split';
@@ -321,6 +321,11 @@ const cardFigures = (a: Account, p: PeriodKey) => ({ confirmed: a.confirmed?.[p]
 export function setCardLeft(data: AppData, cardId: string, period: PeriodKey, left: number): AppData {
   if (markedSettled(data, cardId, period)) return data;
   let d = data;
+  // Số app đang đúng với ngân hàng: chốt luôn số sao kê nếu chưa chốt.
+  if (left === periodLeft(d, cardId, period)) {
+    const f = cardFigures(find(d, cardId)!, period);
+    return f.confirmed === undefined ? setAccount(d, cardId, (a) => withCard(a, period, { ...f, confirmed: periodOwed(d, cardId, period) })) : d;
+  }
   for (let i = 0; i < 4; i++) {
     const diff = left - periodLeft(d, cardId, period);
     if (!diff) break;
