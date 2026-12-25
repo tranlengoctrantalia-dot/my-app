@@ -256,6 +256,9 @@ function BudgetLineSheet({
   // Các khoản tạo nên số "đã chi": số tính lại theo dữ liệu mới nhất mỗi lần sửa.
   const items = spentTxs(data, period, row.categoryId);
   const spent = items.reduce((a, x) => a + x.share, 0);
+  // Ứng giùm người khác hết (phần mình = 0): không tính vào ngân sách, gom riêng ở cuối cho khỏi nhầm.
+  const mine = items.filter((x) => x.share !== 0);
+  const fronted = items.filter((x) => x.share === 0);
   const remaining = row.limit - spent;
 
   function saveLimit(value: number) {
@@ -299,15 +302,28 @@ function BudgetLineSheet({
             </button>
           </>
         )}
-        <h3 className="section-title">{t(L.budget.txsTitle, { n: items.length })}</h3>
-        {items.length === 0 ? (
+        <h3 className="section-title">{t(L.budget.txsTitle, { n: mine.length })}</h3>
+        {mine.length === 0 ? (
           <p className="hint hint--center">{L.budget.txsEmpty}</p>
         ) : (
           <ul className="tx-list">
-            {items.map(({ tx }) => (
-              <TxRow key={tx.id} t={tx} date onClick={() => onEdit(tx)} />
+            {mine.map(({ tx, share }) => (
+              <TxRow key={tx.id} t={tx} share={share} date onClick={() => onEdit(tx)} />
             ))}
           </ul>
+        )}
+        {fronted.length > 0 && (
+          <details className="fold" data-fronted>
+            <summary>
+              {t(L.budget.fronted, { n: fronted.length, amount: money(fronted.reduce((a, x) => a + x.tx.amount, 0)) })}
+              <Info>{L.budget.frontedInfo}</Info>
+            </summary>
+            <ul className="tx-list">
+              {fronted.map(({ tx }) => (
+                <TxRow key={tx.id} t={tx} date onClick={() => onEdit(tx)} />
+              ))}
+            </ul>
+          </details>
         )}
         {isFixed && budget && remaining > 0 && (
           <button

@@ -1036,6 +1036,10 @@ export const L = {
     removeLine: 'Bỏ khỏi ngân sách',
     // Danh sách khoản đã chi của mục (chạm 1 dòng để sửa)
     txsTitle: 'Đã chi gì · {n}',
+    fullPrice: 'giá {amount}',
+    // Khoản người khác chịu hết, gom ở cuối danh sách
+    fronted: 'Ứng giùm · {n} khoản · {amount}',
+    frontedInfo: 'Không tính vào ngân sách. Khoản quẹt thẻ vẫn cộng đủ vào nợ thẻ.',
     txsEmpty: 'Chưa có khoản nào',
 
     // Bảng lập / sửa cả ngân sách
@@ -2936,6 +2940,7 @@ export const L = {
       {
         date: '2026-12-25',
         items: [
+          'Ngân sách: danh sách chỉ hiện phần mình, khoản ứng giùm gom riêng ở cuối',
           'Dòng tiền: mỗi khoản một dòng kèm số còn lại, chạm để xử lý',
           'Trả thẻ xong app hỏi hết nợ chưa; khoản cố định chưa ghi thì hỏi đã đóng chưa',
           'Thẻ: kỳ góp cũ từ trước khi dùng app coi như đã trả, hết báo quá hạn nhầm',

@@ -10,10 +10,12 @@ import { splitsOf } from '../domain/split';
 import { t as tr } from '../i18n';
 
 /** `date`: hiện thêm ngày (khi danh sách không chia theo ngày). */
-export function TxRow({ t, onClick, date, picked, dim }: { t: Transaction; onClick?: () => void; date?: boolean; picked?: boolean; dim?: boolean }) {
+/** `share`: danh sách của ngân sách — số to là phần tính vào ngân sách, giá đầy đủ ghi nhỏ. */
+export function TxRow({ t, onClick, date, picked, dim, share }: { t: Transaction; share?: number; onClick?: () => void; date?: boolean; picked?: boolean; dim?: boolean }) {
   const { category, account } = useLookups();
   const c = category(t.categoryId);
   const shared = splitsOf(t).length > 0 && t.myShare !== t.amount;
+  const shown = share ?? t.amount;
   if (t.kind === 'lend' || t.kind === 'borrow') {
     const left = splitsOf(t).reduce((a, x) => a + x.amount - x.paid, 0);
     const lend = t.kind === 'lend';
@@ -73,10 +75,12 @@ export function TxRow({ t, onClick, date, picked, dim }: { t: Transaction; onCli
           )}
         </span>
         <span className="tx__amt">
-          <span className={t.amount < 0 || t.kind === 'income' ? 'pos' : ''}>
-            {t.amount < 0 || t.kind === 'income' ? '+' + money(Math.abs(t.amount)) : money(t.amount)}
+          <span className={shown < 0 || t.kind === 'income' ? 'pos' : ''}>
+            {shown < 0 || t.kind === 'income' ? '+' + money(Math.abs(shown)) : money(shown)}
           </span>
-          {shared && <small>{tr(L.tx.myShare, { amount: money(t.myShare) })}</small>}
+          {share !== undefined
+            ? share !== t.amount && <small>{tr(L.budget.fullPrice, { amount: money(Math.abs(t.amount)) })}</small>
+            : shared && <small>{tr(L.tx.myShare, { amount: money(t.myShare) })}</small>}
         </span>
       </button>
     </li>
