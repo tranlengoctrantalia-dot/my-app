@@ -103,3 +103,29 @@ it('cách tính cộng đúng ra số lớn; ẩn số tiền thì che hết', (
   expect(document.body.textContent).not.toMatch(/\d{3}\.\d{3}|\dtr\b/);
   act(() => toggleHidden());
 });
+
+it('kế hoạch lương khác lịch góp: ghi lịch thật và phần lệch, số tiêu được vẫn theo lịch thật; về theo lịch thì hết báo', () => {
+  open('2026-12-05');
+  const until = () => document.querySelector('[data-until] > b')!.textContent;
+  const real = until();
+  press('Chia');
+  expect(document.querySelector('[data-plan-off]')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Để dành và mục tiêu'), { target: { value: '5000000' } });
+  expect(document.querySelector('[data-plan-off]')!.textContent).toMatch(/Lịch thật 2\.000\.000đ · kế hoạch nhiều hơn 3\.000\.000đ/);
+  press('Lưu kế hoạch');
+  expect(until()).toBe(real);
+  press(/Sinh hoạt theo kế hoạch lương.*Khác lịch thật/);
+  press('Theo lịch');
+  expect(document.querySelector('[data-plan-off]')).toBeNull();
+  press('Lưu kế hoạch');
+  expect(document.querySelector('.until__plan')!.textContent).not.toMatch(/Khác lịch thật/);
+});
+
+it('đổi lịch góp sau khi lưu kế hoạch: Hôm nay báo kế hoạch đã khác lịch thật', () => {
+  open('2026-12-05');
+  press('Chia');
+  press('Lưu kế hoạch');
+  expect(document.querySelector('.until__plan')!.textContent).not.toMatch(/Khác lịch thật/);
+  act(() => send({ type: 'upsertBudget', budget: { ...data.budgets.find((b) => b.period === '2026-12')!, lines: [{ categoryId: 'family', limit: M }, { categoryId: 'saving', limit: 4 * M }] } }));
+  expect(document.querySelector('.until__plan')!.textContent).toMatch(/Khác lịch thật/);
+});

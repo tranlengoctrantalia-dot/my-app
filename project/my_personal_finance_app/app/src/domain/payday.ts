@@ -3,6 +3,8 @@
  * Không bao giờ coi lương sắp tới là đã về: số "tới ngày lương" chỉ dùng tiền đang có thật.
  */
 import { monthOf, monthRange, periodInfo, salaryState, shiftPeriod, sum, budgetReport } from './calc';
+import { withPurchase, type BuyInput } from './canbuy';
+import { cashDeltaOf } from './goalImpact';
 import { cashflow, type Cashflow } from './cashflow';
 import { forecast, type ForecastFlow } from './forecast';
 import { shareSurplus } from './goalFit';
@@ -28,6 +30,10 @@ export interface UntilPayday {
   room: number;
   /** Thiếu bao nhiêu để qua được tới ngày lương (0 = đủ). */
   missing: number;
+  /** Trong số thiếu: phần chỉ thiếu để chừa thẻ đến hạn từ ngày lương trở đi. Tới ngày lương vẫn đủ, nên phải nói khác. */
+  missingLate: number;
+  /** Như `room` nhưng không chặn ở 0: âm = thiếu. */
+  left: number;
   /** Khoản tháng sau rơi vào trước ngày lương: phải trả bằng tiền đang có. */
   later: ForecastFlow[];
 }
@@ -44,7 +50,18 @@ export function untilPayday(data: AppData, today: ISODate, sp: Cashflow = cashfl
       ? []
       : forecast(data, today, monthOf(date)).flows.filter((f) => f.out && f.month > month && f.date < date && (f.kind === 'fixed' || f.kind === 'installment' || (f.kind === 'saving' && !!f.goalId)));
   const left = sp.free - sum(later.map((f) => f.amount));
-  return { date, days: daysTo(today, date), room: sp.shortage ? 0 : Math.max(0, left), missing: Math.max(0, -left, sp.shortage?.amount ?? 0), later };
+  const missing = Math.max(0, -left, sp.shortage?.amount ?? 0);
+  const lateCards = sum(sp.flows.filter((f) => f.kind === 'card' && f.out && f.date >= date).map((f) => f.amount));
+  const early = Math.max(0, -(left + lateCards), sp.shortage && sp.shortage.date < date ? sp.shortage.amount : 0);
+  return { date, days: daysTo(today, date), room: sp.shortage ? 0 : Math.max(0, left), missing, missingLate: Math.max(0, missing - early), left, later };
+}
+
+/** Mua khoản này thì vượt "Tiêu được tới ngày lương" bao nhiêu: phần đó chỉ đủ khi lương sắp tới về đúng hẹn. */
+export function overUntil(data: AppData, today: ISODate, x: BuyInput): { date: ISODate; amount: number } | undefined {
+  const before = untilPayday(data, today);
+  const after = untilPayday(data, today, cashflow(withPurchase(data, today, x), today, { cashDelta: cashDeltaOf(data, x) }));
+  const amount = Math.min(before.left - after.left, -after.left);
+  return amount > 0 ? { date: before.date, amount } : undefined;
 }
 
 /* ---------- Chia lương ---------- */
@@ -113,6 +130,13 @@ export function proposeSplit(data: AppData, today: ISODate, w: SalaryWindow): { 
 
 export const planLiving = (p: Pick<SalaryPlan, 'pay' | 'must' | 'want'>) => p.pay - p.must - p.want;
 export const salaryPlanOf = (data: AppData, period: PeriodKey) => data.salaryPlans?.find((p) => p.period === period);
+/** Kế hoạch đã lưu − lịch thật lúc này (khoản phải trả, lịch góp). Kế hoạch không đổi lịch, nên lệch thì phải nói; 0 = khớp. */
+export function planGap(data: AppData, today: ISODate, w: SalaryWindow, p: Pick<SalaryPlan, 'must' | 'want'>): { must: number; want: number } {
+  const s = proposeSplit(data, today, w);
+  return { must: p.must - sum(s.must.map((x) => x.amount)), want: p.want - sum(s.want.map((x) => x.amount)) };
+}
+/** Kỳ lương của kế hoạch đã lưu. */
+export const windowOfPlan = (p: SalaryPlan, today: ISODate): SalaryWindow => ({ period: p.period, date: p.date, to: p.to, arrived: p.date <= today, pay: p.pay });
 /** Kế hoạch đang chạy: kỳ lương có chứa hôm nay. */
 export const activePlan = (data: AppData, today: ISODate) => data.salaryPlans?.find((p) => p.date <= today && today < p.to);
 

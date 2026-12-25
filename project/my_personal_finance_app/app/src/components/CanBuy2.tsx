@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { accountBalance, INSTALLMENT_TERMS, todayISO } from '../domain/calc';
 import { buyAccounts, canInstall, type BuyInput } from '../domain/canbuy';
-import { cashflow } from '../domain/cashflow';
+import { overUntil, untilPayday } from '../domain/payday';
 import { goalImpact, maxKeep, runAfter, tryDelay, type PlannedGoal } from '../domain/goalImpact';
 import { plannedGoals } from '../domain/goalFit';
 import type { BudgetLink } from '../domain/goalPlan';
@@ -106,6 +106,9 @@ export function CanBuyScreen({ onClose, onRecord }: { onClose: () => void; onRec
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const until = useMemo(() => untilPayday(data, today), [data, today]);
+  /** Vẫn mua được nhưng phải chờ lương: nói rõ để khớp với số "Tiêu được tới ngày lương" ở Hôm nay. */
+  const over = useMemo(() => (impact && impact.status !== 'blocked' ? overUntil(data, today, input) : undefined), [data, today, key, impact]);
   const accName = accounts.find((a) => a.id === accountId)?.name ?? '';
   const catName = category(categoryId)?.name ?? '';
   const r = impact?.buy;
@@ -119,7 +122,7 @@ export function CanBuyScreen({ onClose, onRecord }: { onClose: () => void; onRec
   // Lấn tiền mục tiêu đang giữ là chuyện của số dư, dời kỳ góp sắp tới không giải quyết được.
   const trade = impact?.status === 'tradeoff' && r?.reason !== 'goal';
   if (!impact || !r) {
-    title = isCard ? N.tryCard : t(N.canSpend, { amount: money(Math.max(0, cashflow(data, today).amount)) });
+    title = isCard ? N.tryCard : t(N.canSpend, { amount: money(until.room), date: dm(until.date) });
     desc = [isCard ? N.tryCardHint : N.enter];
   } else if (impact.status === 'blocked') {
     tone = 'bad';
@@ -152,6 +155,7 @@ export function CanBuyScreen({ onClose, onRecord }: { onClose: () => void; onRec
   }
   // Vừa đụng mục tiêu vừa vượt ngân sách / hạn mức tự đặt: vẫn nói đủ.
   if (trade && r && r.verdict === 'consider' && r.reason !== 'saving') desc.push(line);
+  if (over) desc.push(t(N.overUntil, { amount: money(over.amount), date: dm(over.date) }));
   if (most && !delayed) desc.push(t(N.maxKeep, { amount: money(most) }));
 
   const canMove = trade && impact!.goals.some((g) => g.delay);

@@ -6293,6 +6293,22 @@ body:has(.pick-bar) .bot {
   color: var(--muted);
   font-size: 13px;
 }
+.split-off {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.split-off .link {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.until__plan small {
+  display: block;
+  font-size: 12px;
+}
 .split-living {
   display: flex;
   align-items: baseline;

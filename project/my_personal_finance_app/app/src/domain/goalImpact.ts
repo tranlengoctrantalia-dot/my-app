@@ -97,7 +97,7 @@ export function run(data: AppData, today: ISODate, until: string, goals: Planned
 }
 
 /** Chưa nhập số dư ví nào: tiền lấy từ Cài đặt, khoản mua thử phải trừ tay (như `canBuy`). */
-const cashDeltaOf = (data: AppData, x: BuyInput) => {
+export const cashDeltaOf = (data: AppData, x: BuyInput) => {
   const src = data.accounts.find((a) => a.id === x.accountId);
   return src && src.kind !== 'credit' && !data.accounts.some((a) => a.kind !== 'credit' && a.balanceAdjust !== undefined) ? -x.amount : 0;
 };

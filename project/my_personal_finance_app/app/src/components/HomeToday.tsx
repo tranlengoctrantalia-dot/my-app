@@ -1,12 +1,12 @@
 /** Các thẻ của trang Hôm nay 2.0 (TASK-0026): mục tiêu, tiền tới ngày lương, chia lương, cuối kỳ. Số lấy từ `domain/payday`, không tính lại ở đây. */
 import { useState } from 'react';
-import { monthOf, todayISO } from '../domain/calc';
+import { todayISO } from '../domain/calc';
 import type { Cashflow } from '../domain/cashflow';
 import { dm, dmy, money, moneyShort } from '../domain/format';
 import { goalContributions, sortGoals } from '../domain/goalBook';
 import { goalSaved } from '../domain/goals';
 import { modulesOf } from '../domain/modules';
-import { activePlan, planLiving, proposeSplit, salaryPlanOf, untilPayday, type SalaryWindow, type SplitItem, type surplus } from '../domain/payday';
+import { activePlan, planGap, planLiving, proposeSplit, salaryPlanOf, untilPayday, windowOfPlan, type SalaryWindow, type SplitItem, type surplus } from '../domain/payday';
 import { useStore } from '../store';
 import { DepositForm } from '../screens/Goals';
 import { forecastName } from './PayPlan';
@@ -52,6 +52,8 @@ export function UntilCard({ sp, onHow, onWallet, onBudget, onEom, onBalance, onP
   const today = todayISO();
   const u = untilPayday(data, today, sp);
   const plan = activePlan(data, today);
+  const gap = plan && planGap(data, today, windowOfPlan(plan, today), plan);
+  const early = u.missing - u.missingLate;
   const perDay = Math.floor(u.room / Math.max(1, u.days) / 1000) * 1000;
   return (
     <section className="card until">
@@ -61,7 +63,7 @@ export function UntilCard({ sp, onHow, onWallet, onBudget, onEom, onBalance, onP
           {sp.pending.length > 0 && <span className="until__est">{L.reserve.estimate}</span>}
         </small>
         <b className="num">{money(u.room)}</b>
-        <span className={u.missing > 0 ? 'warn' : 'muted'}>{u.missing > 0 ? t(H.untilShort, { amount: money(u.missing) }) : t(H.untilSub, { days: u.days, perDay: money(perDay) })}</span>
+        <span className={u.missing > 0 ? 'warn' : 'muted'}>{u.missing > 0 ? [early > 0 && t(H.untilShort, { amount: money(early) }), u.missingLate > 0 && t(H.untilShortLate, { amount: money(u.missingLate) })].filter(Boolean).join(' · ') : t(H.untilSub, { days: u.days, perDay: money(perDay) })}</span>
       </button>
       {u.room <= 0 && (
         <button className="link" onClick={onBalance}>
@@ -70,7 +72,10 @@ export function UntilCard({ sp, onHow, onWallet, onBudget, onEom, onBalance, onP
       )}
       {plan && (
         <button className="until__plan" onClick={onPlan}>
-          <span>{H.planRow}</span>
+          <span>
+            {H.planRow}
+            {(gap!.must !== 0 || gap!.want !== 0) && <small className="warn">{H.planOff}</small>}
+          </span>
           <b className="num">{money(planLiving(plan))}</b>
           <Icon name="right" size={16} />
         </button>
@@ -119,10 +124,12 @@ export function UntilSheet({ sp, onByDay, onClose }: { sp: Cashflow; onByDay: ()
         {row(R.saving, sp.saving)}
         {row(R.setAway, sp.setAway)}
         {u.later.map((f, i) => row(`${dm(f.date)} · ${forecastName(f, data.settings)}${f.assumed ? ` · ${H.assumed}` : ''}`, f.amount, `l${i}`))}
-        <div>
-          <b>{u.missing > 0 ? H.short : H.result}</b>
-          <b className={`num ${u.missing > 0 ? 'neg' : ''}`}>{money(u.missing > 0 ? u.missing : u.room)}</b>
-        </div>
+        {(u.missing > 0 ? [[H.short, u.missing - u.missingLate] as const, [H.shortLate, u.missingLate] as const].filter(([, v]) => v > 0) : [[H.result, u.room] as const]).map(([name, v]) => (
+          <div key={name}>
+            <b>{name}</b>
+            <b className={`num ${u.missing > 0 ? 'neg' : ''}`}>{money(v)}</b>
+          </div>
+        ))}
       </div>
       <button className="btn btn--block mb-cta" onClick={onByDay}>
         {H.byDay}
@@ -153,6 +160,18 @@ export function SplitSheet({ window: w, onClose }: { window: SalaryWindow; onClo
         ))}
       </ul>
     );
+  /** Sửa khác lịch thật: ghi lịch thật và phần lệch, một chạm là về số theo lịch. */
+  const off = (plan: number, real: number, reset: (n: number) => void) =>
+    plan !== real && (
+      <div className="split-off" data-plan-off>
+        <span>
+          {t(H.real, { amount: money(real) })} · <b>{t(plan > real ? H.planMore : H.planLess, { amount: money(Math.abs(plan - real)) })}</b>
+        </span>
+        <button type="button" className="link" onClick={() => reset(real)}>
+          {H.useReal}
+        </button>
+      </div>
+    );
   return (
     <Sheet title={t(H.split, { m: Number(w.period.slice(5)) })} info={H.splitInfo} onClose={onClose}>
       <form
@@ -171,11 +190,13 @@ export function SplitSheet({ window: w, onClose }: { window: SalaryWindow; onClo
         <div className="field">
           <span>{H.must}</span>
           <MoneyInput value={must} onChange={setMust} placeholder="0" aria-label={H.must} />
+          {off(must, total(p.must), setMust)}
           {list(p.must)}
         </div>
         <div className="field">
           <span>{H.want}</span>
           <MoneyInput value={want} onChange={setWant} placeholder="0" aria-label={H.want} />
+          {off(want, total(p.want), setWant)}
           {list(p.want)}
         </div>
         <div className="split-living" aria-live="polite">
@@ -229,6 +250,3 @@ export function SurplusCard({ s, onKeep }: { s: NonNullable<ReturnType<typeof su
     </section>
   );
 }
-
-/** Kỳ lương của kế hoạch đã lưu, để mở lại bảng chia. */
-export const windowOfPlan = (p: NonNullable<ReturnType<typeof activePlan>>, today: string): SalaryWindow => ({ period: p.period, date: p.date, to: p.to, arrived: p.date <= today && monthOf(p.date) <= monthOf(today), pay: p.pay });
